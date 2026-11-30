@@ -155,6 +155,7 @@
     "@gmd/sales-register": "workspace:*",
     "@gmd/physical-stock": "workspace:*",
     "@gmd/debtors": "workspace:*",
+    "@gmd/lc-boe": "workspace:*",
     "@gmd/purchase": "workspace:*",
     "@gmd/service-orders": "workspace:*",
     "@gmd/stock-allocation": "workspace:*",

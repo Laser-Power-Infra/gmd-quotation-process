@@ -86,7 +86,7 @@ export function partiesCte(c: DebtorContext): Prisma.Sql {
       ${day(sql`f."promisedDate"`)} AS "promisedDate", f."promisedAmount"::text AS "promisedAmount", f.status, f.remarks,
       f."creditDays"::text AS "creditDays", f."clientType", f."udyamOnInvoice", ${day(sql`f."nextActionDate"`)} AS "nextActionDate",
       f."samadhaanNo", f."samadhaanStatus",
-      lc.status AS "legalStatus", lc.forum, lc."caseNo", ${day(sql`lc."filingDate"`)} AS "filingDate", ${day(sql`lc."nextHearingDate"`)} AS "nextHearingDate",
+      lc.status AS "legalStatus", lc.stage, lc.forum, lc."caseNo", ${day(sql`lc."filingDate"`)} AS "filingDate", ${day(sql`lc."nextHearingDate"`)} AS "nextHearingDate",
       lc.advocate, lc."claimAmount"::text AS "claimAmount", lc."interestClaimed"::text AS "interestClaimed", lc."provisionPct"::text AS "provisionPct",
       lc."provisionAmount"::text AS "provisionAmount", lc."documentLink", lc."lastUpdate",
       f."promisedAmount"::float8 AS "promisedNum", f."promisedDate"::date AS "promisedDay"

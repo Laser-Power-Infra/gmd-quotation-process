@@ -5,6 +5,7 @@
  * Pure: no Prisma or puppeteer import.
  */
 import { daysOverdue } from "./debtorsAgeing";
+import { billInfoFor, type BillInfo } from "./debtorJoins";
 import { escapeHtml } from "./docketSnapshot";
 import { formatIndianNumber } from "./formatCurrency";
 import { UDYAM_CATEGORY, UDYAM_NO, msmeDueDate, msmeInterest } from "./msme";
@@ -35,7 +36,7 @@ export function buildInterestStatement(bills: StatementBill[], creditDays: numbe
   return { lines, principal, interest, total: principal + interest };
 }
 
-export type InterestStatementData = { accCode: string; accName: string | null; bills: MsmeBill[]; settings: MsmeSettings; today: Date };
+export type InterestStatementData = { accCode: string; accName: string | null; bills: MsmeBill[]; settings: MsmeSettings; today: Date; info?: Record<string, BillInfo> };
 
 const d = (v: Date | string) => new Date(v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const inr = (n: number) => `₹ ${formatIndianNumber(n, 2)}`;
@@ -45,10 +46,12 @@ export function buildInterestStatementHtml(x: InterestStatementData): string {
   const principal = x.bills.reduce((t, b) => t + b.bal, 0);
   const interest = x.bills.reduce((t, b) => t + b.interest, 0);
   const rows = x.bills
-    .map(
-      (b) =>
-        `<tr><td>${escapeHtml(b.vrNo ?? "")}</td><td>${d(b.vrDate)}</td><td class="n">${inr(b.bal)}</td><td>${d(b.msmeDue)}</td><td class="n">${Math.max(0, b.daysPastDue)}</td><td class="n">${inr(b.interest)}</td><td class="n">${inr(b.bal + b.interest)}</td></tr>`,
-    )
+    .map((b) => {
+      const i = billInfoFor(x.info ?? {}, b.vrNo);
+      const cell = (v: string) => `<td>${escapeHtml(v || "-")}</td>`;
+      const refs = cell(i?.orderNo ?? "") + cell(i?.contracts.map((c) => `${c.no}${c.date ? ` (${c.date})` : ""}`).join(", ") ?? "") + cell(i?.contracts.length ? i.contracts.map((c) => `${c.poRef ?? "-"}${c.poDate ? ` (${c.poDate})` : ""}`).join(", ") : (i?.poRef ?? ""));
+      return `<tr><td>${escapeHtml(b.vrNo ?? "")}</td><td>${d(b.vrDate)}</td>${refs}<td class="n">${inr(b.bal)}</td><td>${d(b.msmeDue)}</td><td class="n">${Math.max(0, b.daysPastDue)}</td><td class="n">${inr(b.interest)}</td><td class="n">${inr(b.bal + b.interest)}</td></tr>`;
+    })
     .join("");
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 body{font-family:Arial,sans-serif;font-size:12px;color:#222}h1{font-size:16px;margin:0 0 4px}h2{font-size:13px;margin:14px 0 6px}
@@ -59,9 +62,9 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid 
 <h2>Statement of MSME interest and notice for payment</h2>
 <div>Date: ${d(x.today)}</div>
 <div>To: <b>${escapeHtml(x.accName ?? x.accCode)}</b> (${escapeHtml(x.accCode)})</div>
-<table><thead><tr><th>Bill no.</th><th>Bill date</th><th class="n">Outstanding</th><th>MSME due date</th><th class="n">Days past due</th><th class="n">Interest @ ${rate.toFixed(2)}% p.a.</th><th class="n">Total claimable</th></tr></thead>
+<table><thead><tr><th>Bill no.</th><th>Bill date</th><th>MC no</th><th>ERP contract (date)</th><th>PO ref (date)</th><th class="n">Outstanding</th><th>MSME due date</th><th class="n">Days past due</th><th class="n">Interest @ ${rate.toFixed(2)}% p.a.</th><th class="n">Total claimable</th></tr></thead>
 <tbody>${rows}</tbody>
-<tfoot><tr><td colspan="2">Total</td><td class="n">${inr(principal)}</td><td></td><td></td><td class="n">${inr(interest)}</td><td class="n">${inr(principal + interest)}</td></tr></tfoot></table>
+<tfoot><tr><td colspan="5">Total</td><td class="n">${inr(principal)}</td><td></td><td></td><td class="n">${inr(interest)}</td><td class="n">${inr(principal + interest)}</td></tr></tfoot></table>
 <p>We are a registered ${UDYAM_CATEGORY} enterprise under the Micro, Small and Medium Enterprises Development Act, 2006 (Udyam Registration No. ${UDYAM_NO}).
 Under Section 15 of the Act, payment is due within the agreed credit period, not exceeding 45 days from acceptance (15 days where no period is agreed in writing).
 Under Section 16, any amount paid late carries compound interest with monthly rests at three times the bank rate notified by the Reserve Bank of India

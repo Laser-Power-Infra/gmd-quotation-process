@@ -13,6 +13,9 @@ export const LEGAL_STATUSES = [
   "Closed",
 ] as const;
 
+/** MSEFC stage of a case (separate from `status`, which drives the litigation flag). */
+export const LEGAL_STAGES = ["Reference filed", "Conciliation", "Arbitration", "Award", "Challenge / appeal", "Settled"] as const;
+
 /**
  * The single predicate: reminders, the follow-up ladder and the collectable totals all ask this.
  * Task 6's `followUpStage` should take `underLitigation = isUnderLitigation(case?.status)` and return null when true.
@@ -22,6 +25,7 @@ export const isUnderLitigation = (status: string | null | undefined): boolean =>
 /** Everything the page edits, as strings (dates yyyy-mm-dd, numbers plain). */
 export type LegalCaseView = {
   status: string | null;
+  stage: string | null;
   forum: string | null;
   caseNo: string | null;
   filingDate: string | null;
@@ -34,7 +38,7 @@ export type LegalCaseView = {
   documentLink: string | null;
   lastUpdate: string | null;
 };
-export const LEGAL_FIELDS = ["status", "forum", "caseNo", "filingDate", "nextHearingDate", "advocate", "claimAmount", "interestClaimed", "provisionPct", "provisionAmount", "documentLink", "lastUpdate"] as const satisfies readonly (keyof LegalCaseView)[];
+export const LEGAL_FIELDS = ["status", "stage", "forum", "caseNo", "filingDate", "nextHearingDate", "advocate", "claimAmount", "interestClaimed", "provisionPct", "provisionAmount", "documentLink", "lastUpdate"] as const satisfies readonly (keyof LegalCaseView)[];
 
 export type LegalCaseInput = { ledger: string; accCode: string } & Partial<LegalCaseView>;
 
@@ -44,12 +48,12 @@ const numStr = (n: { toString(): string } | null | undefined) => (n === null || 
 
 /** DB row (or normalised data) to the string view the page edits and the change log compares. */
 export function legalCaseToView(r: {
-  status: string | null; forum: string | null; caseNo: string | null; filingDate: Date | null; nextHearingDate: Date | null;
+  status: string | null; stage: string | null; forum: string | null; caseNo: string | null; filingDate: Date | null; nextHearingDate: Date | null;
   advocate: string | null; claimAmount: { toString(): string } | null; interestClaimed: { toString(): string } | null;
   provisionPct: number | null; provisionAmount: { toString(): string } | null; documentLink: string | null; lastUpdate: string | null;
 }): LegalCaseView {
   return {
-    status: r.status, forum: r.forum, caseNo: r.caseNo, filingDate: dateStr(r.filingDate), nextHearingDate: dateStr(r.nextHearingDate),
+    status: r.status, stage: r.stage, forum: r.forum, caseNo: r.caseNo, filingDate: dateStr(r.filingDate), nextHearingDate: dateStr(r.nextHearingDate),
     advocate: r.advocate, claimAmount: numStr(r.claimAmount), interestClaimed: numStr(r.interestClaimed), provisionPct: numStr(r.provisionPct),
     provisionAmount: numStr(r.provisionAmount), documentLink: r.documentLink, lastUpdate: r.lastUpdate,
   };
@@ -75,6 +79,8 @@ export function normaliseLegalCase(i: LegalCaseInput) {
   if (!accCode) return { error: "Party code is required." };
   const status = text(i.status);
   if (status && !(LEGAL_STATUSES as readonly string[]).includes(status)) return { error: "Unknown legal status." };
+  const stage = text(i.stage);
+  if (stage && !(LEGAL_STAGES as readonly string[]).includes(stage)) return { error: "Unknown stage." };
   const filing = parseDate(i.filingDate, "Filing date");
   if ("error" in filing) return filing;
   const hearing = parseDate(i.nextHearingDate, "Next hearing date");
@@ -89,7 +95,7 @@ export function normaliseLegalCase(i: LegalCaseInput) {
   if ("error" in prov) return prov;
   return {
     data: {
-      ledger: i.ledger, accCode, status, forum: text(i.forum), caseNo: text(i.caseNo), filingDate: filing.value, nextHearingDate: hearing.value,
+      ledger: i.ledger, accCode, status, stage, forum: text(i.forum), caseNo: text(i.caseNo), filingDate: filing.value, nextHearingDate: hearing.value,
       advocate: text(i.advocate), claimAmount: claim.value, interestClaimed: interest.value, provisionPct: pct.value, provisionAmount: prov.value,
       documentLink: text(i.documentLink), lastUpdate: text(i.lastUpdate),
     },

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { denyIfNoAccess } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
-import { getFollowUps, loadMsmeSettings } from "@/lib/debtors-server";
+import { getFollowUps, loadBillInfo, loadMsmeSettings } from "@/lib/debtors-server";
 import { outstanding } from "@/lib/debtorsAgeing";
 import { msmeBills } from "@/lib/msme";
 import { buildInterestStatementHtml } from "@/lib/msmeStatement";
@@ -19,7 +19,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ acc
   const { accCode } = await params;
   try {
     const [rows, followUps, settings] = await Promise.all([
-      prisma.debtor.findMany({ where: { accCode }, orderBy: { vrDate: "asc" }, select: { accName: true, vrNo: true, vrDate: true, unAllocDr: true, unAllocCr: true } }),
+      prisma.debtor.findMany({ where: { accCode }, orderBy: { vrDate: "asc" }, select: { accName: true, vrNo: true, vrDate: true, particular: true, unAllocDr: true, unAllocCr: true } }),
       getFollowUps("debtor"),
       loadMsmeSettings(),
     ]);
@@ -32,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ acc
       today,
     );
     if (!bills.length) return NextResponse.json({ error: "No open bills for this party." }, { status: 404 });
-    const html = buildInterestStatementHtml({ accCode, accName: rows[0]?.accName ?? null, bills, settings, today });
+    const html = buildInterestStatementHtml({ accCode, accName: rows[0]?.accName ?? null, bills, settings, today, info: await loadBillInfo(rows) });
     // The markup carries no Handlebars tokens, so the data arg is unused (same as docketSnapshotPdf).
     const pdf = await generateOfferLetterPdf(html, {} as never, {});
     return new Response(new Uint8Array(pdf), {

@@ -20,7 +20,7 @@ test('party feed: owner, contact, open bills with days overdue, promise missed, 
     ],
     { A: { ...EMPTY_FOLLOW_UP, owner: 'Koushal', contactPhone: '9999', clientType: 'Private', lastFollowUp: '2026-10-25', promisedDate: '2026-10-30', promisedAmount: '1,00,000' } },
     { L: { status: 'Filed' } },
-    { 'GD-1': { orderNo: 'OD-1', poRef: 'PO-1', items: null, orderCopy: null, invoice: null, inspectionReport: null, driveLink: null } },
+    { 'GD-1': { orderNo: 'OD-1', mcNos: ['OD-1'], contracts: [{ no: 'S-1', date: '01-jan-2026', poRef: 'PO-1', poDate: '02-jan-2026' }], poRef: 'PO-1', poMismatch: true, items: null, orderCopy: null, invoice: null, inspectionReport: null, driveLink: null } },
     today,
   )
 
@@ -40,6 +40,10 @@ test('party feed: owner, contact, open bills with days overdue, promise missed, 
     ['GD-2', 13, '2026-10-20', null],
     ['GD-3', -5, '2026-11-07', null],
   ])
+  // mails can quote invoice, MC, contract and PO ref; a bill with no MC carries an empty contract list
+  assert.deepEqual(a.bills[0]!.contracts, [{ no: 'S-1', date: '01-jan-2026', poRef: 'PO-1', poDate: '02-jan-2026' }])
+  assert.equal(a.bills[0]!.poMismatch, true)
+  assert.deepEqual(a.bills[1]!.contracts, [])
 })
 
 test('no follow-up row: nulls, promise not missed', () => {

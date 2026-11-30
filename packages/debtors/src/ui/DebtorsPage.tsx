@@ -113,7 +113,7 @@ export function DebtorsPage({ actions, legalStatuses, statementUrl, header }: De
     () =>
       DEBTOR_COLUMNS.filter((c) => litigationView || !LITIGATION_ONLY.has(c.key)).map((c) => {
         const base: DataColumn<DebtorPartyRow> = { key: c.key, label: c.label, kind: c.kind, filter: c.filter, sortable: c.sortable, edit: c.edit, width: c.width, align: c.kind === "number" ? "right" : undefined };
-        if (c.key === "accName") return { ...base, sticky: true, render: (r) => <span className="font-medium" title={r.accCode}>{r.accName}</span> };
+        if (c.key === "accName") return { ...base, sticky: true, render: (r) => <span className="font-medium" title={r.accCode}>{r.accName}{r.litigating && <LitigationTag />}</span> };
         if (c.key === "legalStatus") return { ...base, options: legalStatuses };
         if (c.edit) return base; // editors show the stored text
         if (c.key === "msmeStage" || c.key === "msmeDays") return { ...base, render: (r) => String(r[c.key as "msmeStage" | "msmeDays"] ?? "-") };
@@ -418,10 +418,29 @@ function SummaryRail({ summary: s, fmt, bucket, weekOnly, view, stageFilter, onB
   );
 }
 
-const STATEMENT_HEADER = ["Invoice no", "Date", "Order no", "PO ref", "Items", "Amount", "Allocated", "Balance", "Due date", "Days overdue", "Credit note"];
+const LitigationTag = () => <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-300">Under MSME litigation</span>;
+const STATEMENT_HEADER = ["Invoice no", "Date", "MC no", "ERP contract", "Contract date", "PO ref", "PO date", "Items", "Amount", "Allocated", "Balance", "Due date", "Days overdue", "Credit note"];
+const poText = (b: DebtorBill) => `${b.poRef ?? "-"}${b.poMismatch ? " (differs from invoice PO)" : ""}`;
 const money2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const TH = "border-b border-border px-3 py-1.5 text-left font-semibold whitespace-nowrap";
 const TD = "px-3 py-1.5 whitespace-nowrap";
+
+// LC clients only: which LC and BOE an invoice sits on; an invoice with no BOE is flagged so nothing is missed.
+const LC_HEADERS = ["LC no.", "BOE no.", "BOE date", "BOE status", "Date of realisation", "Interest deducted"];
+function LcCells({ lc }: { lc: DebtorBill["lc"] }) {
+  if (!lc) return <td className={TD} colSpan={LC_HEADERS.length}>-</td>;
+  if (lc.notLodged) return <td className={cn(TD, "font-semibold text-red-700 dark:text-red-400")} colSpan={LC_HEADERS.length}>BOE not lodged</td>;
+  return (
+    <>
+      <td className={TD}>{lc.lcNo ?? "-"}</td>
+      <td className={TD}>{lc.boeNo ?? "-"}</td>
+      <td className={TD}>{date(lc.boeDate)}</td>
+      <td className={TD}>{lc.boeStatus ?? "-"}</td>
+      <td className={TD}>{date(lc.realisationDate)}</td>
+      <td className={cn(TD, "text-right tabular-nums")}>{lc.interestDeducted === null ? "-" : money2.format(lc.interestDeducted)}</td>
+    </>
+  );
+}
 
 /** Drill-down under the selected party: open bills, statement downloads, follow-up history. */
 function PartyDetail({ row, bucket, actions, statementUrl }: { row: DebtorPartyRow; bucket: Bucket | null; actions: DebtorsActions; statementUrl?: (accCode: string) => string }) {
@@ -437,7 +456,7 @@ function PartyDetail({ row, bucket, actions, statementUrl }: { row: DebtorPartyR
     };
   }, [row.accCode, bucket, loadBills, loadHistory]);
 
-  const statementRows = () => (bills ?? []).map((b) => [b.vrNo, date(b.vrDate), b.orderNo, b.poRef, b.items, b.drAmt, b.drAllocAmt, b.bal, date(b.dueDate), b.days, b.creditNote]);
+  const statementRows = () => (bills ?? []).map((b) => [b.vrNo, date(b.vrDate), b.orderNo ?? "-", b.contractNo ?? "-", b.contractDate ?? "-", poText(b), b.poDate ?? "-", b.items, b.drAmt, b.drAllocAmt, b.bal, date(b.dueDate), b.days, b.creditNote]);
   const name = `statement_${row.accName.replace(/[^A-Za-z0-9]+/g, "_")}`;
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -470,17 +489,21 @@ function PartyDetail({ row, bucket, actions, statementUrl }: { row: DebtorPartyR
           <thead>
             <tr>
               {[...STATEMENT_HEADER, "Documents"].map((h, i) => (
-                <th key={h} className={cn(TH, i >= 5 && i <= 9 && i !== 8 && "text-right")}>{h}</th>
+                <th key={h} className={cn(TH, i >= 8 && i <= 12 && i !== 11 && "text-right")}>{h}</th>
               ))}
+              {bills.some((b) => b.lc) && LC_HEADERS.map((h) => <th key={h} className={cn(TH, h === "Interest deducted" && "text-right")}>{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
             {bills.map((b) => (
               <tr key={b.id}>
-                <td className={TD}>{b.vrNo ?? "-"}</td>
+                <td className={TD}>{b.vrNo ?? "-"}{b.litigation && <LitigationTag />}</td>
                 <td className={TD}>{date(b.vrDate)}</td>
                 <td className={TD}>{b.orderNo ?? "-"}</td>
-                <td className={TD}>{b.poRef ?? "-"}</td>
+                <td className={TD}>{b.contractNo ?? "-"}</td>
+                <td className={TD}>{b.contractDate ?? "-"}</td>
+                <td className={TD} title={b.poMismatch ? "The invoice carries a different PO ref than the contract" : undefined}>{poText(b)}</td>
+                <td className={TD}>{b.poDate ?? "-"}</td>
                 <td className={cn(TD, "max-w-64 truncate")} title={b.items ?? undefined}>{b.items ?? "-"}</td>
                 <td className={cn(TD, "text-right tabular-nums")}>{b.drAmt === null ? "-" : money2.format(b.drAmt)}</td>
                 <td className={cn(TD, "text-right tabular-nums")}>{b.drAllocAmt === null ? "-" : money2.format(b.drAllocAmt)}</td>
@@ -499,6 +522,7 @@ function PartyDetail({ row, bucket, actions, statementUrl }: { row: DebtorPartyR
                         ),
                       )}
                 </td>
+                {bills.some((x) => x.lc) && <LcCells lc={b.lc ?? null} />}
               </tr>
             ))}
           </tbody>

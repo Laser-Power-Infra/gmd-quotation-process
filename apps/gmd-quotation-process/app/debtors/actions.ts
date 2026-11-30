@@ -6,12 +6,15 @@ import type { ActionResult, Bucket, DebtorBill, DebtorPartyRow, DebtorQuery, Fol
 import type { TableQuery } from "@gmd/ui/components/data-table/types";
 import { requireAccess } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
-import { loadMsmeSettings } from "@/lib/debtors-server";
+import { loadBillInfo, loadMsmeSettings } from "@/lib/debtors-server";
 import { bucketOf, daysOverdue, outstanding } from "@/lib/debtorsAgeing";
-import { billInfoFor, buildBillInfo, creditNoteRefOf, creditNotesByBill } from "@/lib/debtorJoins";
+import { billInfoFor, creditNoteRefOf, creditNotesByBill } from "@/lib/debtorJoins";
 import { getLedgerFollowUpHistoryAction, saveLedgerFollowUpAction } from "@/app/actions/ledgerFollowUp";
 import { saveLegalCaseAction } from "@/app/actions/partyLegalCase";
 import { LEGAL_FIELDS, type LegalCaseView } from "@/lib/legalStatus";
+import { isInvoiceUnderLitigation, vrKey } from "@/lib/legalCase";
+import { lcLinksFor, normName } from "@gmd/lc-boe/server";
+import { lcBillView } from "@gmd/lc-boe/logic";
 
 // Debtors page actions. Every one checks access; the SQL lives in @gmd/debtors.
 
@@ -50,13 +53,11 @@ export async function loadBills(accCode: string, bucket: Bucket | null) {
       where: { accCode },
       select: { id: true, tCode: true, vrNo: true, vrDate: true, dueDate: true, particular: true, drAmt: true, drAllocAmt: true, unAllocDr: true, unAllocCr: true },
     })).map((r) => ({ ...r, vrDate: iso(r.vrDate), dueDate: iso(r.dueDate), drAmt: num(r.drAmt), drAllocAmt: num(r.drAllocAmt), unAllocDr: num(r.unAllocDr), unAllocCr: num(r.unAllocCr) }));
-    const vrNos = [...new Set(rows.flatMap((r) => (r.vrNo ? [r.vrNo, r.vrNo.trim().toUpperCase()] : [])))];
-    const [sales, regs] = await Promise.all([
-      prisma.saleBill.findMany({ where: { vrNo: { in: vrNos } }, select: { vrNo: true, orderVrNo: true, partyRefNo: true, itemCode: true } }),
-      prisma.saleRegister.findMany({ where: { invoiceNo: { in: vrNos } }, select: { invoiceNo: true, itemName: true, orderCopy: true, invoice: true, inspectionReport: true, driveLink: true } }),
-    ]);
-    const info = buildBillInfo(sales, regs);
+    const info = await loadBillInfo(rows);
+    const legal = await prisma.partyLegalCase.findUnique({ where: { ledger_accCode: { ledger: "debtor", accCode } }, select: { status: true, id: true } });
+    const covered = legal ? new Set((await prisma.partyLegalCaseInvoice.findMany({ where: { caseId: legal.id }, select: { vrNo: true } })).map((i) => vrKey(i.vrNo))) : undefined;
     const credits = creditNotesByBill(rows);
+    const lcLinks = await lcLinksFor(accCode, rows.map((r) => r.vrNo ?? ""));
     return rows
       .map((r) => ({ r, bal: outstanding(r), days: daysOverdue(r.dueDate, today) }))
       .filter((b) => b.bal !== 0 && (!bucket || (b.bal > 0 && bucketOf(b.days) === bucket)))
@@ -69,8 +70,12 @@ export async function loadBills(accCode: string, bucket: Bucket | null) {
           vrNo: r.vrNo,
           vrDate: r.vrDate,
           dueDate: r.dueDate,
-          orderNo: i?.orderNo ?? r.particular,
+          orderNo: i?.orderNo ?? null, // no MC (opening balance, journal, TDS, credit note) shows "-"
+          contractNo: i?.contracts.map((c) => c.no).join(", ") || null,
+          contractDate: i?.contracts.map((c) => c.date ?? "-").join(", ") || null,
           poRef: i?.poRef ?? null,
+          poDate: i?.contracts.map((c) => c.poDate ?? "-").join(", ") || null,
+          poMismatch: i?.poMismatch ?? false,
           items: i?.items ?? null,
           drAmt: r.drAmt,
           drAllocAmt: r.drAllocAmt,
@@ -78,7 +83,9 @@ export async function loadBills(accCode: string, bucket: Bucket | null) {
           days,
           // Credit shown against its bill ("SR26Y-00009") and on the credit row itself ("Against GD26Y-00139").
           creditNote: ref ? `Against ${ref}` : (credits.get((r.vrNo ?? "").replace(/\s+/g, " ").trim().toUpperCase())?.join(", ") ?? ""),
+          litigation: !!legal && bal > 0 && isInvoiceUnderLitigation(legal.status, covered, r.vrNo),
           links: DOC_LINKS.flatMap(([k, label]) => (i?.[k] ? [{ label, value: i[k]! }] : [])),
+          lc: lcLinks && lcBillView(bal, lcLinks.get(normName(r.vrNo))),
         };
       });
   });

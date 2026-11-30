@@ -1392,6 +1392,7 @@ model PartyLegalCase {
   caseNo          String?
   filingDate      DateTime?
   nextHearingDate DateTime?
+  stage           String? // Reference filed / Conciliation / Arbitration / Award / Challenge / appeal / Settled (lib/legalCase.ts)
   advocate        String?
   claimAmount     Decimal?  @db.Decimal(18, 2)
   interestClaimed Decimal?  @db.Decimal(18, 2)
@@ -1416,8 +1417,24 @@ model PartyLegalCaseLog {
   newValue    String?
   changedById String?
   changedAt   DateTime @default(now())
+  // Hand-entered trail entry (field = "entry"): type, the date it happened, note, attachment or mail-thread link.
+  entryType   String?
+  entryDate   DateTime?
+  note        String?
+  link        String?
 
   @@index([caseId])
+}
+
+// Invoices a legal case covers, with the principal claimed on each. No rows = the case covers the whole client.
+model PartyLegalCaseInvoice {
+  id               String  @id @default(cuid())
+  caseId           String
+  vrNo             String
+  principalClaimed Decimal @db.Decimal(18, 2)
+
+  @@unique([caseId, vrNo])
+  @@index([vrNo])
 }
 
 // One row per price change from a supplier price upload (valve rate master).
@@ -1446,9 +1463,25 @@ model SaleBill {
   consigneeCode String?
   consigneeAdd  String?
   itemCode      String?
+  qtyIssued     String?
   syncedAt      DateTime @default(now())
 
   @@index([vrNo])
+}
+
+/// SALE CONTRACT tab (execution-tracking workbook), one row per contract + MC. Gives an invoice's
+/// contract date, PO ref and PO date. Dates are the sheet's dd-mon-yyyy text. Snapshot-replaced by sync-debtor-joins.
+model SaleContract {
+  id           String   @id @default(cuid())
+  vrNo         String
+  vrDate       String?
+  partyRefNo   String?
+  partyRefDate String?
+  mcNo         String?
+  syncedAt     DateTime @default(now())
+
+  @@index([vrNo])
+  @@index([mcNo])
 }
 
 model SaleRegister {
@@ -1731,4 +1764,86 @@ model ActuatorStock {
   updatedAt      DateTime @updatedAt
 
   @@index([actCode])
+}
+
+// LC and BOE tracking (Accounts). Client = Debtor accCode.
+// A user's yes/no on "is payment against an LC" for a client; the suggestion itself is derived from Contracts payment terms, never stored.
+model ClientLcFlag {
+  id            String   @id @default(cuid())
+  accCode       String   @unique
+  accName       String?
+  lcApplicable  Boolean
+  confirmedById String?
+  confirmedAt   DateTime @default(now())
+}
+
+model LcRegister {
+  id            String    @id @default(cuid())
+  accCode       String
+  accName       String?
+  lcNo          String    @unique
+  issuingBank   String?
+  lcDate        DateTime?
+  lcAmount      Decimal   @db.Decimal(18, 2)
+  expiryDate    DateTime?
+  amendmentNo   String?
+  amendmentDate DateTime?
+  // LC amount after the latest amendment; blank = never amended. Present value = coalesce(amendedAmount, lcAmount) less BOEs lodged, computed in SQL.
+  amendedAmount Decimal?  @db.Decimal(18, 2)
+  contractNos   String?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  boes          Boe[]
+
+  @@index([accCode])
+}
+
+// Status (Lodged / Accepted / Realised) is derived from the dates in SQL, not stored.
+model Boe {
+  id               String       @id @default(cuid())
+  boeNo            String       @unique
+  boeDate          DateTime
+  lcId             String
+  lc               LcRegister   @relation(fields: [lcId], references: [id])
+  boeAmount        Decimal      @db.Decimal(18, 2)
+  courierDocketNo  String?
+  acceptanceDate   DateTime?
+  dueDate          DateTime?
+  realisationDate  DateTime?
+  amountRealised   Decimal?     @db.Decimal(18, 2)
+  interestDeducted Decimal?     @db.Decimal(18, 2)
+  netCredited      Decimal?     @db.Decimal(18, 2)
+  remarks          String?
+  updatedById      String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  invoices         BoeInvoice[]
+
+  @@index([lcId])
+}
+
+model BoeInvoice {
+  id        String  @id @default(cuid())
+  boeId     String
+  boe       Boe     @relation(fields: [boeId], references: [id], onDelete: Cascade)
+  invoiceNo String
+  amount    Decimal @db.Decimal(18, 2)
+
+  @@unique([boeId, invoiceNo])
+  @@index([invoiceNo])
+}
+
+// Who changed which LC / BOE / client-flag field, and when. No FK: survives the row (same as PartyLegalCaseLog).
+model LcBoeLog {
+  id          String   @id @default(cuid())
+  entity      String
+  recordId    String
+  field       String
+  oldValue    String?
+  newValue    String?
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  @@index([entity, recordId])
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { LEGAL_STATUSES, diffLegalCase, isUnderLitigation, normaliseLegalCase, resolveProvision, splitDues } from "../lib/legalStatus";
 import type { LegalCaseView } from "../lib/legalStatus";
 
-const blank: LegalCaseView = { status: null, forum: null, caseNo: null, filingDate: null, nextHearingDate: null, advocate: null, claimAmount: null, interestClaimed: null, provisionPct: null, provisionAmount: null, documentLink: null, lastUpdate: null };
+const blank: LegalCaseView = { status: null, stage: null, forum: null, caseNo: null, filingDate: null, nextHearingDate: null, advocate: null, claimAmount: null, interestClaimed: null, provisionPct: null, provisionAmount: null, documentLink: null, lastUpdate: null };
 const c = (o: Partial<LegalCaseView>): LegalCaseView => ({ ...blank, ...o });
 const party = (accCode: string, totalDues: number) => ({ accCode, totalDues });
 

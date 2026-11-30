@@ -53,6 +53,7 @@ export const DEBTOR_COLUMNS: DebtorColumn[] = [
   follow("samadhaanNo", "Samadhaan case no."),
   follow("samadhaanStatus", "Samadhaan status", "text", true),
   { ...legal("legalStatus", "Legal status", "text", true), edit: "select", width: 190 },
+  legal("stage", "Stage", "text", true),
   legal("forum", "Forum", "text", true),
   legal("caseNo", "Case no."),
   legal("filingDate", "Filing date", "date", true),

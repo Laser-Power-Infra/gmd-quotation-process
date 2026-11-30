@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import GMDUpdateHeader from "@gmd/dashboard/components/GMDUpdateHeader";
 import { DebtorsPage } from "@gmd/debtors/ui";
 import { syncLedgerAction } from "@/app/actions/ledgerSync";
@@ -37,7 +38,8 @@ export default function Page() {
         header={(s) => (
           <>
             <GMDUpdateHeader title="DEBTORS" totalRows={s?.parties ?? 0} syncedAt={s?.syncedAt ?? undefined} onSync={onSync} syncing={syncing} warnIfStale />
-            {error && <div className="px-6 pb-3 text-sm text-red-600">{error}</div>}
+            <div className="px-6 pb-2 text-sm"><Link className="text-primary underline" href="/debtors/litigation">MSME litigation summary and cases</Link></div>
+            {error &&<div className="px-6 pb-3 text-sm text-red-600">{error}</div>}
           </>
         )}
       />

@@ -55,6 +55,7 @@ export interface DebtorPartyRow {
   samadhaanStatus: string | null;
   // Legal case (PartyLegalCase).
   legalStatus: string | null;
+  stage: string | null;
   forum: string | null;
   caseNo: string | null;
   filingDate: string | null;
@@ -96,15 +97,24 @@ export interface DebtorBill {
   vrDate: string | null;
   dueDate: string | null;
   orderNo: string | null;
+  contractNo: string | null;
+  contractDate: string | null;
   poRef: string | null;
+  poDate: string | null;
+  /** The invoice's own PO ref differs from the contract's. */
+  poMismatch: boolean;
   items: string | null;
   drAmt: number | null;
   drAllocAmt: number | null;
   bal: number;
   days: number | null;
   creditNote: string;
+  /** Covered by a live MSME litigation case: shows the "Under MSME litigation" tag. */
+  litigation: boolean;
   /** Order copy / invoice / inspection / Drive: a URL renders as a link, anything else as text. */
   links: { label: string; value: string }[];
+  /** LC / BOE columns; null or absent unless the client is confirmed LC-applicable (and, for a credit row, never set). */
+  lc?: { notLodged: boolean; lcNo: string | null; boeNo: string | null; boeDate: string | null; boeStatus: string | null; realisationDate: string | null; interestDeducted: number | null } | null;
 }
 
 export interface FollowUpHistoryRow {

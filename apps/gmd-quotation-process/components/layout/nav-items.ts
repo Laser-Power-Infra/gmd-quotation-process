@@ -45,6 +45,7 @@ export const NAV: NavEntry[] = [
     label: "More",
     items: [
       { label: "Debtors", href: "/debtors" },
+      { label: "LC and BOE", href: "/lc-boe" },
       { label: "Creditors", href: "/creditors" },
       { label: "Upload Image", href: "/upload-image" },
       { label: "Data Sources", href: "/data-sources" },

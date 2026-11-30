@@ -7,7 +7,7 @@
 import { daysOverdue, effectiveDueDate, outstanding, summarise } from "./debtorsAgeing";
 import type { LedgerRow } from "./debtorsAgeing";
 import { billInfoFor, followUpFor } from "./debtorJoins";
-import type { BillInfo, FollowUp } from "./debtorJoins";
+import type { BillInfo, ContractRef, FollowUp } from "./debtorJoins";
 import { isUnderLitigation } from "./legalStatus";
 import { istDateOnly } from "./pbg/reminder-rules";
 
@@ -18,7 +18,9 @@ export type FeedBill = {
   vrDate: string | null; // yyyy-mm-dd
   dueDate: string | null; // yyyy-mm-dd; voucher date when the bill has none
   orderNo: string | null;
-  poRef: string | null;
+  poRef: string | null; // contract PO ref, else the invoice's
+  contracts: ContractRef[]; // ERP contract no / date / PO ref / PO date per MC; empty = no MC ("-")
+  poMismatch: boolean; // invoice PO ref differs from the contract's
   balance: number;
   daysOverdue: number | null; // negative = due in that many days
 };
@@ -79,6 +81,8 @@ export function buildOsFollowUpFeed(
       dueDate: ymd(due),
       orderNo: info?.orderNo ?? null,
       poRef: info?.poRef ?? null,
+      contracts: info?.contracts ?? [],
+      poMismatch: info?.poMismatch ?? false,
       balance,
       daysOverdue: daysOverdue(due, today),
     });
