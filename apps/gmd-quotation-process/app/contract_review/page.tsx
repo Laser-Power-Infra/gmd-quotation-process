@@ -1,6 +1,6 @@
 import { getDrawingRights } from "@/app/drawings/actions";
 import { ContractReviewView } from "./contract-review-view";
-import { autoAssignContractReviewBomIdFromActuator, backfillContractReviewCostFromQuotationAction, backfillContractReviewNoUseBatchAction, recomputeIndentListingVersionsAction, selectContractReviewBomIdAction, syncContractReviewEnquiryFieldsAllAction, syncContractReviewEnquiryFieldsBatchAction, syncContractReviewRmAvailAction } from "@/app/actions/contractReview";
+import { autoAssignContractReviewBomIdFromActuator, backfillContractReviewCostFromQuotationAction, backfillContractReviewNoUseBatchAction, selectContractReviewBomIdAction, syncContractReviewEnquiryFieldsAllAction, syncContractReviewEnquiryFieldsBatchAction, syncContractReviewRmAvailAction } from "@/app/actions/contractReview";
 import { getActuatorOptionsAction, saveActuatorWithRmCodeAction } from "@/app/actions/gmdUpdate";
 import { getContractReviewFlags } from "@/lib/contract-review-flags";
 import * as core from "./actions";
@@ -31,7 +31,6 @@ export default async function Page() {
         backfillContractReviewCostFromQuotationAction,
         backfillContractReviewNoUseBatchAction,
         getActuatorOptionsAction,
-        recomputeIndentListingVersionsAction,
         saveActuatorWithRmCodeAction,
         selectContractReviewBomIdAction,
         syncContractReviewEnquiryFieldsAllAction,
