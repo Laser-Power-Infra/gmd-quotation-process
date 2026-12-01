@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@gmd/
 import Link from "next/link"
 import { toast } from "sonner"
 
-export default function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
+export default function LoginForm({ googleEnabled, authUrl }: { googleEnabled: boolean; authUrl?: string }) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const callbackUrl = searchParams.get("callbackUrl") || "/"
@@ -58,7 +58,10 @@ export default function LoginForm({ googleEnabled }: { googleEnabled: boolean })
             {googleEnabled && (
               <>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
-                <Button type="button" variant="outline" className="w-full" onClick={() => signIn("google", { callbackUrl: callbackUrl })}>Continue with Google</Button>
+                <Button type="button" variant="outline" className="w-full" onClick={() => authUrl && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)
+                  // Google rejects IP redirects, so IP users sign in with Google on the AUTH_URL domain.
+                  ? location.assign(`${new URL(authUrl).origin}/login?callbackUrl=${encodeURIComponent(callbackUrl)}`)
+                  : signIn("google", { callbackUrl: callbackUrl })}>Continue with Google</Button>
               </>
             )}
             <p className="text-center text-xs text-muted-foreground">
