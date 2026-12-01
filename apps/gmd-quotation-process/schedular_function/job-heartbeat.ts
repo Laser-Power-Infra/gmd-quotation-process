@@ -23,6 +23,7 @@ export const SYNC_JOBS = [
   "docket-followup",
   "erp-contract-no",
   "execution-tracking",
+  "inspection-calls",
   "ledger",
   "pbg",
   "pbg-reminders",

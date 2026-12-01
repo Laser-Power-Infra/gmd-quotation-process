@@ -1377,3 +1377,89 @@ model InspectionReportDraft {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
+
+// Inspection-call WhatsApp triggers (@gmd/inspection-calls). Keys are plain text: stock and
+// purchase data live in the stock DB.
+// Settings (live flag, lot size, clearance / transit / reminder / escalation days, phone numbers), one row per key.
+model CallSetting {
+  key       String   @id
+  value     String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+// Who changed which setting, when. Written with the setting.
+model CallSettingLog {
+  id       String   @id @default(cuid())
+  at       DateTime @default(now())
+  by       String
+  key      String
+  oldValue String?
+  newValue String
+
+  @@index([at])
+}
+
+// Planned inspection lots per contract. Window dates are yyyy-mm-dd.
+model CallPlan {
+  id          String   @id @default(cuid())
+  contractNo  String
+  lotNo       String
+  qty         Float
+  windowStart String
+  windowEnd   String
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([contractNo, lotNo])
+}
+
+// One call to raise, for one person. type: STOCK | ASSEMBLY | PREPARE | GRN | PLAN. Day columns are yyyy-mm-dd (IST).
+// A closed row is never reopened. ASSEMBLY (Washim) closed with closedReason "ready" releases the STOCK row for Tridip.
+model CallTrigger {
+  id             String   @id @default(cuid())
+  key            String   @unique
+  type           String
+  person         String
+  contractNo     String
+  itemCode       String
+  lot            String   @default("")
+  qty            Float?
+  basis          String?
+  openedOn       String
+  windowStart    String?
+  windowEnd      String?
+  firstSentOn    String?
+  lastSentOn     String?
+  escalatedOn    String?
+  pausedUntil    String?
+  notReadyReason String?
+  status         String   @default("open") // open | closed
+  closedReason   String?
+  closedOn       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status, person])
+  @@index([contractNo])
+}
+
+// Every message the job built: sent, failed, held back (SENDING OFF) or test.
+// status: SENT | FAILED | DRY_RUN | NO_NUMBER | TEST_SENT | TEST_FAILED
+model CallMessageLog {
+  id          String   @id @default(cuid())
+  at          DateTime @default(now())
+  day         String
+  person      String
+  phone       String?
+  contractNo  String
+  itemCode    String
+  triggerType String
+  status      String
+  error       String?
+  body        String
+
+  @@index([day])
+  @@index([person, day])
+}
