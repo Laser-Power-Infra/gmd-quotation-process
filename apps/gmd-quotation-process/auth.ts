@@ -6,6 +6,9 @@ import { z } from "zod"
 import { emailSchema } from "@/lib/email"
 import Google from "next-auth/providers/google"
 
+// .env.production is shared by several apps, and Auth.js only reads AUTH_URL. Unset on Vercel, which needs none.
+// Guarded: process.env stringifies, so assigning undefined would store "undefined" and break every auth route.
+if (process.env.QUOTATION_AUTH_URL) process.env.AUTH_URL ??= process.env.QUOTATION_AUTH_URL
 
 // Google sign-in is an allowlist: the account must already exist in User and be active.
 const googleEnabled = !!process.env.AUTH_GOOGLE_ID_QUOTATION
@@ -52,7 +55,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
     ...(googleEnabled ? [Google({ clientId: process.env.AUTH_GOOGLE_ID_QUOTATION, clientSecret: process.env.AUTH_GOOGLE_SECRET_QUOTATION })] : []),
   ],
-  // No "secure" here: Auth.js sets it from the protocol, so the cookie survives on the plain-HTTP LAN server.
+  // AUTH_URL is https (Google), but LAN users log in on plain http://<ip>: secure cookies would be dropped there.
+  useSecureCookies: false,
   cookies: {
     sessionToken: { name: "gmd-quotation.session-token", options: { httpOnly: true, sameSite: "lax", path: "/" } },
   },
