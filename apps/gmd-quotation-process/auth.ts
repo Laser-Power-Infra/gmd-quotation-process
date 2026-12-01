@@ -7,7 +7,8 @@ import { emailSchema } from "@/lib/email"
 import Google from "next-auth/providers/google"
 
 // .env.production is shared by several apps, and Auth.js only reads AUTH_URL. Unset on Vercel, which needs none.
-process.env.AUTH_URL ??= process.env.QUOTATION_AUTH_URL
+// Guarded: process.env stringifies, so assigning undefined would store "undefined" and break every auth route.
+if (process.env.QUOTATION_AUTH_URL) process.env.AUTH_URL ??= process.env.QUOTATION_AUTH_URL
 
 // Google sign-in is an allowlist: the account must already exist in User and be active.
 const googleEnabled = !!process.env.AUTH_GOOGLE_ID_QUOTATION
