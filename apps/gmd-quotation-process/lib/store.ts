@@ -15,6 +15,7 @@ import valveSerialTableReducer from "@gmd/valve-serial/state";
 import executionRegistersReducer from "@gmd/execution-registers/state";
 import debtorsTableReducer from "@gmd/debtors/state";
 import lcBoeReducer from "@gmd/lc-boe/state";
+import inspectionCallsReducer from "@gmd/inspection-calls/state";
 import serviceOrdersReducer from "@gmd/service-orders/state";
 import actuatorMappingReducer from "@gmd/actuator-mapping/state";
 import pendingDocketsReducer from "@gmd/pending-dockets/state";
@@ -42,6 +43,7 @@ export const makeStore = () => {
       executionRegisters: executionRegistersReducer,
       debtorsTable: debtorsTableReducer,
       lcBoe: lcBoeReducer,
+      inspectionCalls: inspectionCallsReducer,
       serviceOrders: serviceOrdersReducer,
       actuatorMapping: actuatorMappingReducer,
       pendingDockets: pendingDocketsReducer,

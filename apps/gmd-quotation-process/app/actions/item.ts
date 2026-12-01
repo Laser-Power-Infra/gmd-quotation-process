@@ -204,6 +204,13 @@ export async function updateItemFieldAction(
       }
     }
 
+    // Validation = Yes needs name/details, previous-rate cap (unsent) and an item image (lib/validationBlockers.ts).
+    if (field === "validation" && String(value ?? "").trim() === "Yes") {
+      const { loadValidationBlockers } = await import("@/lib/validationBlockersLoad");
+      const b = (await loadValidationBlockers({ id: { in: [itemId] } })).get(itemId);
+      if (b) return { success: false, error: `Cannot set Validation = Yes: ${b.reasons.join("; ")}.` };
+    }
+
     // Validation = Yes needs payment terms, inspection and PBG: blank terms load 0% and distort VA%.
     if (field === "validation" && String(value ?? "").trim() === "Yes") {
       const { missingValidationTerms, validationBlockedMessage } = await import("@/lib/commercialTerms");

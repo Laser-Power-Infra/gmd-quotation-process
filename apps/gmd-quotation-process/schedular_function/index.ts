@@ -287,3 +287,8 @@ export {
   type ScheduledWebsitePricesResult,
   type WebsitePriceSyncResponse,
 } from "./website-prices";
+
+export {
+  runScheduledInspectionCalls,
+  type ScheduledInspectionCallsResult,
+} from "./run-inspection-calls";
