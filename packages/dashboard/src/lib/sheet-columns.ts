@@ -97,10 +97,25 @@ export function withHardcodedL7Options(
 ): Record<string, string[]> {
   const existing = options["L7-DIMENSION"] ?? [];
   const missing = HARDCODED_L7_OPTIONS.filter((v) => !existing.includes(v));
-  return missing.length === 0
-    ? options
-    : { ...options, "L7-DIMENSION": [...existing, ...missing] };
+  const l4 = options["L4-COMPONENT"] ?? [];
+  const missingL4 = EXTRA_L_COMBOS.map((c) => c[3]).filter((v) => !l4.includes(v));
+  if (missing.length === 0 && missingL4.length === 0) return options;
+  return {
+    ...options,
+    ...(missing.length ? { "L7-DIMENSION": [...existing, ...missing] } : {}),
+    ...(missingL4.length ? { "L4-COMPONENT": [...l4, ...missingL4] } : {}),
+  };
 }
+
+/**
+ * L4-COMPONENT values with no catalogue row yet (needed to create the first
+ * item code). Tuples are in L_HEADERS order (L1..L8, "" = any); the cascade
+ * treats them as extra catalogue rows and the L4 list gets the value.
+ */
+export const EXTRA_L_COMBOS: string[][] = [
+  ["", "ELECTRICAL ITEMS", "", "PRESSURE TRANSMITTER", "", "STD", "", "ELECTRICAL"],
+  ["", "ELECTRICAL ITEMS", "", "SMPS", "", "STD", "", "ELECTRICAL"],
+];
 
 export const COL_INDEX_TO_DB_FIELD: Record<number, string> = {
   0: "erpItemCode",
