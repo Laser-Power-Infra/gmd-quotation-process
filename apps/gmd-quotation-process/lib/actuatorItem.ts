@@ -14,6 +14,7 @@ import { actVaOfSize } from "@/lib/vaRules";
 
 export interface ActuatorPatch {
   actuatorMake?: string | null;
+  actPt?: boolean | null; // offer shows the position transmitter: null = from the item text; no price effect
   actCode?: string | null;
   gbCode?: string | null;
   controlType?: string | null;
@@ -64,6 +65,7 @@ export async function applyActuatorToItem(itemId: string, patch: ActuatorPatch =
     data: {
       actuatorMake: plan.make, actCode: plan.actCode, gbCode: plan.gbCode, controlType, valveOrigin,
       adaptorCost, assemblyCost, bareValveCost: plan.bare,
+      ...(patch.actPt !== undefined ? { actPt: patch.actPt } : {}), // an input, kept across re-pricing
       actuatorBreakdown: { ...res, selection: s, stock } as unknown as Prisma.InputJsonObject,
       // Pending / OEM RFQ: no total, so no lower number is ever shown as the cost.
       ...(res.total == null ? { productCost: null, cost: null } : {}),

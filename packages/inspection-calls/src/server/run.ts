@@ -60,7 +60,7 @@ async function postWhatsApp(to: string, person: string, text: string, test: bool
   const url = process.env.N8N_WHATSAPP_WEBHOOK_URL;
   if (!url) return "N8N_WHATSAPP_WEBHOOK_URL is not set.";
   try {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to, person, message: text, test }), signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_WHATSAPP_WEBHOOK_KEY ?? "" }, body: JSON.stringify({ to, person, message: text, test }), signal: AbortSignal.timeout(20_000) });
     return res.ok ? null : `n8n responded ${res.status}`;
   } catch (err) {
     return err instanceof Error ? err.message : "Could not reach n8n.";

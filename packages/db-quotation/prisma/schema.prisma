@@ -178,6 +178,7 @@ model EnquiryItem {
   costRefCode          String?
   // Actuator link (Op Type ACT / ACT+GB / ELECTRIC, or Item type ACTUATOR): codes from the actuator master.
   actuatorMake         String?
+  actPt                Boolean? // position transmitter on the offer: null = decide from the item text; no price effect
   actCode              String?
   gbCode               String?
   controlType          String? // On-off | Modulating | Integral intelligent
@@ -1846,4 +1847,271 @@ model LcBoeLog {
   changedAt   DateTime @default(now())
 
   @@index([entity, recordId])
+}
+
+// One audit trail for every master (who changed which field of which record, and when). No FK: survives the record.
+// db-tender masters write here through a callback the host passes in.
+model MasterAuditLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  master    String
+  recordKey String
+  action    String
+  field     String?
+  oldValue  String?
+  newValue  String?
+  by        String
+
+  @@index([master, recordKey])
+  @@index([at])
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// BRS (bank reconciliation) and automated debtor reminders (plan C, T0). Only the Held / Send log screens
+// read DebtorReminder for now; the loaders and the matcher output land later.
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+/// One loaded Federal Bank statement workbook (Drive file). A reload of the same file is an upsert by rowHash on its lines.
+model BankStatementFile {
+  id           String              @id @default(cuid())
+  driveFileId  String              @unique
+  name         String
+  modifiedTime DateTime
+  loadedAt     DateTime            @default(now())
+  rows         Int                 @default(0)
+  lines        BankStatementLine[]
+}
+
+model BankStatementLine {
+  id            String            @id @default(cuid())
+  fileId        String
+  file          BankStatementFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  txnDate       DateTime
+  valueDate     DateTime?
+  particulars   String?
+  tranType      String?
+  tranId        String?
+  chequeDetails String?
+  withdrawal    Decimal           @default(0) @db.Decimal(18, 2)
+  deposit       Decimal           @default(0) @db.Decimal(18, 2)
+  balance       Decimal?          @db.Decimal(18, 2)
+  /// Stable hash of the row's own values: the upsert key and the id the matcher and exceptions refer to.
+  rowHash       String            @unique
+
+  @@index([txnDate])
+  @@index([fileId])
+}
+
+/// ERP bank ledger (account BCA02), snapshot-replaced like Debtor. `type` comes from the vrNo prefix (RA / WA / C1).
+model ErpBankLedgerLine {
+  id             String    @id @default(cuid())
+  vrNo           String
+  vrDate         DateTime
+  type           String?
+  nature         String?
+  particular     String?
+  narration      String?
+  reverseAccount String?
+  drAmt          Decimal   @default(0) @db.Decimal(18, 2)
+  crAmt          Decimal   @default(0) @db.Decimal(18, 2)
+  balance        Decimal?  @db.Decimal(18, 2)
+  amtType        String?
+  partyBillNo    String?
+  partyBillDate  DateTime?
+  chqNo          String?
+  chqDate        DateTime?
+  utr            String?
+  fcAmount       Decimal?  @db.Decimal(18, 2)
+  currency       String?
+  exchangeRate   Decimal?  @db.Decimal(18, 6)
+  bankDate       DateTime?
+  reference      String?
+  syncedAt       DateTime  @default(now())
+
+  @@index([vrNo])
+  @@index([vrDate])
+  @@index([utr])
+}
+
+/// BANK BOOK sheet rows held in the app for the two-way sync. `rowKey` is the stable sheet row id.
+model BankBookEntry {
+  id          String   @id @default(cuid())
+  rowKey      String   @unique
+  entryDate   DateTime
+  particulars String?
+  tranType    String?
+  deposit     Decimal  @default(0) @db.Decimal(18, 2)
+  withdrawal  Decimal  @default(0) @db.Decimal(18, 2)
+  balance     Decimal? @db.Decimal(18, 2)
+  remarks     String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([entryDate])
+}
+
+// Field-level before/after of Bank Book edits. No FK: survives the row (same as LcBoeLog).
+model BankBookLog {
+  id          String   @id @default(cuid())
+  rowKey      String
+  field       String
+  oldValue    String?
+  newValue    String?
+  source      String   @default("app")
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  @@index([rowKey])
+}
+
+/// Matcher output. status: Matched | InBankNotErp | InErpNotBank | DuplicateErp | AmountMismatch | SameBillTwice.
+/// bankLineId = BankStatementLine.rowHash, erpLineId = ErpBankLedgerLine.id; no FKs so a re-run can replace rows freely.
+model BrsMatch {
+  id         String   @id @default(cuid())
+  bankLineId String?
+  erpLineId  String?
+  status     String
+  matchKey   String?
+  difference Decimal  @default(0) @db.Decimal(18, 2)
+  groupId    String?
+  runAt      DateTime @default(now())
+
+  @@index([status])
+  @@index([bankLineId])
+  @@index([erpLineId])
+}
+
+/// Accounts' decision on one exception. exceptionKey = status|bankLineId|erpLineId, stable across re-runs.
+model BrsException {
+  id              String    @id @default(cuid())
+  exceptionKey    String    @unique
+  status          String
+  suggestedAction String?
+  comment         String?
+  raisedTo        String?
+  explained       Boolean   @default(false)
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model BrsDayStatus {
+  id         String   @id @default(cuid())
+  day        DateTime @unique
+  status     String // Done | Pending
+  difference Decimal  @default(0) @db.Decimal(18, 2)
+  updatedAt  DateTime @updatedAt
+}
+
+/// Items carried from the 31-Mar-2026 BRS.
+model BrsOpening {
+  id          String    @id @default(cuid())
+  kind        String // InBankNotErp | InErpNotBank
+  itemDate    DateTime?
+  description String?
+  amount      Decimal   @db.Decimal(18, 2)
+  createdAt   DateTime  @default(now())
+}
+
+/// Base data lists: TRANS TYPE, tolerances, owners. kind + name unique; deactivate, never delete.
+model BrsBaseData {
+  id          String   @id @default(cuid())
+  kind        String
+  name        String
+  value       String?
+  active      Boolean  @default(true)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([kind, name])
+}
+
+model BrsBaseDataLog {
+  id          String   @id @default(cuid())
+  baseDataId  String
+  action      String // add | modify | deactivate | activate
+  oldValue    String?
+  newValue    String?
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  @@index([baseDataId])
+}
+
+/// PO header terms (from the sheet once Vikas adds the columns).
+model PoPaymentTerm {
+  id            String    @id @default(cuid())
+  poNo          String    @unique
+  accCode       String?
+  poDate        DateTime?
+  terms         String?
+  creditDays    Int?
+  advancePct    Decimal?  @db.Decimal(5, 2)
+  milestones    Json?
+  currency      String?
+  deliveryTerms String?
+  syncedAt      DateTime  @default(now())
+
+  @@index([accCode])
+}
+
+/// Sale contract terms: seeded as suggestions from ContractReview.paymentTerms, confirmed by Accounts.
+model ContractPaymentTerm {
+  id            String    @id @default(cuid())
+  contractNo    String    @unique
+  terms         String?
+  creditDays    Int?
+  advancePct    Decimal?  @db.Decimal(5, 2)
+  /// [{ label, pct, dueDate? }]; null for a plain credit-days contract.
+  milestones    Json?
+  retentionPct  Decimal?  @db.Decimal(5, 2)
+  bgLc          String?
+  confirmedById String?
+  confirmedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+/// Append-only: one row per reminder planned, held, sent or stopped. status: Planned | Held | Sent | Failed | Stopped.
+/// stage 1 | 2 | 3 (milestone contracts use the same bands); channel email | whatsapp; mode dry | test | live.
+model DebtorReminder {
+  id           String    @id @default(cuid())
+  accCode      String
+  accName      String?
+  invoiceNo    String
+  contractNo   String?
+  stage        Int
+  channel      String    @default("email")
+  status       String
+  holdReason   String?
+  mode         String    @default("dry")
+  verifiedById String?
+  verifiedAt   DateTime?
+  threadId     String?
+  messageId    String?
+  mailbox      String?
+  textSent     String?
+  replyNote    String?
+  amount       Decimal?  @db.Decimal(18, 2)
+  sentAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([accCode, invoiceNo, stage])
+}
+
+/// Invoice mail thread to reply into, unless the outside mail sync fills it.
+model InvoiceMailThread {
+  id        String   @id @default(cuid())
+  invoiceNo String   @unique
+  threadId  String
+  messageId String?
+  mailbox   String?
+  toAddrs   String?
+  ccAddrs   String?
+  subject   String?
+  createdAt DateTime @default(now())
 }

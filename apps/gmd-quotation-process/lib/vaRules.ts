@@ -50,7 +50,7 @@ export const actVaOfSize = (size: string | null | undefined): 5 | 10 => {
 export type CostSplit = { valveCost: number; actCost: number; actVa: number };
 // 5%: x 1.05 exactly as before 23 Nov, so no minimum rate up to DN750 moves by a paisa (x 105 / 100 differs in the last bit).
 // Otherwise x (100 + actVa) / 100, not x 1.1: 2,00,000 x 1.1 is 2,20,000.00000000003 in floating point.
-const actRate = (s: CostSplit) => (s.actVa === 5 ? s.actCost * 1.05 : (s.actCost * (100 + s.actVa)) / 100);
+export const actRate =(s: CostSplit) => (s.actVa === 5 ? s.actCost * 1.05 : (s.actCost * (100 + s.actVa)) / 100);
 
 /** Linked item type ACTUATOR: no valve portion, so its VA% is on the whole cost (minimum 5, no CR matching). */
 export const isActuatorOnly = (it: ActuatorFields) => isActuated(it) && (it.itemType ?? "").trim().toUpperCase() === "ACTUATOR";
