@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveCostChangeAnchor, isOfferRevision } from '../lib/rateAnchor.js'
+import { resolveCostChangeAnchor, isOfferRevision, isOfferTermRevision } from '../lib/rateAnchor.js'
 
 test('default row: VA% is held, Quoted Rate is derived', () => {
   const out = resolveCostChangeAnchor({ cost: 1000, quotedRate: 9999, vaPercent: 20, validation: null })
@@ -36,6 +36,18 @@ test('offer revision: only a sent docket whose rate actually moved', () => {
   assert.equal(isOfferRevision('u1', 1200, null), true)
   assert.equal(isOfferRevision('u1', 1200, 1200.001), false) // same at stored precision
   assert.equal(isOfferRevision(null, 1200, 1250), false) // not sent yet
+})
+
+test('offer term revision: only a sent docket whose printed terms differ', () => {
+  const base = { priceExWorks: false, paymentTerms: '30 days', inspection: 'TPI', pbg: 'For 12 Months', state: 'West Bengal' }
+  assert.equal(isOfferTermRevision('u1', base, { ...base, priceExWorks: true }), true)
+  assert.equal(isOfferTermRevision('u1', base, { ...base, paymentTerms: '45 days' }), true)
+  assert.equal(isOfferTermRevision('u1', base, { ...base, pbg: 'For 24 Months' }), true) // warranty months changed
+  assert.equal(isOfferTermRevision('u1', base, { ...base, state: 'Assam' }), true)
+  assert.equal(isOfferTermRevision('u1', { ...base, priceExWorks: null }, base), false) // null and false both print "Firm"
+  assert.equal(isOfferTermRevision('u1', { ...base, pbg: 'NA' }, { ...base, pbg: null }), false) // both print 18 months
+  assert.equal(isOfferTermRevision('u1', base, { ...base, inspection: ' TPI ' }), false) // whitespace only
+  assert.equal(isOfferTermRevision(null, base, { ...base, priceExWorks: true }), false) // not sent yet
 })
 
 test('actuated item: VA% held on the valve portion, a flat 5% on the actuator portion', () => {
