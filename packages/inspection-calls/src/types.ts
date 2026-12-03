@@ -43,7 +43,7 @@ export interface SettingsView {
   /** updatedBy / updatedAt per key. */
   meta: Record<string, { by: string; at: string }>;
   log: { at: string; by: string; key: string; oldValue: string | null; newValue: string }[];
-  webhookConfigured: boolean;
+  queueConfigured: boolean;
 }
 
 /** Counts of open calls per person for the "Calls due" tile. */

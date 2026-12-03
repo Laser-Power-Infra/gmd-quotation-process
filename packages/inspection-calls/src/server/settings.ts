@@ -48,6 +48,6 @@ export async function loadSettings(): Promise<SettingsView> {
     values,
     meta: Object.fromEntries(rows.map((r) => [r.key, { by: r.updatedBy, at: r.updatedAt.toISOString() }])),
     log: log.map((l) => ({ at: l.at.toISOString(), by: l.by, key: l.key, oldValue: l.oldValue, newValue: l.newValue })),
-    webhookConfigured: Boolean(process.env.N8N_WHATSAPP_WEBHOOK_URL),
+    queueConfigured: Boolean(process.env.RABBITMQ_URL && process.env.WHATSAPP_QUEUE),
   };
 }

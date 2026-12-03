@@ -21,7 +21,7 @@ const blank = () => row("", "", "", "", "", "", "", "");
 
 test("an empty row offers every value the catalogue has for that level", () => {
   const cascade = buildLCascade(CATALOGUE, HEADERS, FULL);
-  assert.deepEqual(cascade(blank(), "L8 -ITEM CATEGORY"), ["CASTING", "ELECTRICAL", "SS SPARES"]);
+  assert.deepEqual(cascade(blank(), "L8 -ITEM CATEGORY"), ["CASTING", "ELECTRICAL", "SPARES", "SS SPARES"]);
 });
 
 test("choosing L8 narrows the materials to the ones used with it", () => {
@@ -72,4 +72,10 @@ test("hard-coded extra combos offer PRESSURE TRANSMITTER and SMPS under ELECTRIC
   const out = cascade(r, "L4-COMPONENT")!;
   assert.ok(out.includes("PRESSURE TRANSMITTER") && out.includes("SMPS"));
   assert.ok(!cascade(CATALOGUE[0], "L4-COMPONENT")!.includes("SMPS"));
+});
+
+test("HYDRAULIC RUBBER HOSE is offered under SPARES / STD", () => {
+  const cascade = buildLCascade(CATALOGUE, HEADERS, FULL);
+  const out = cascade(row("", "", "", "", "", "STD", "", "SPARES"), "L4-COMPONENT")!;
+  assert.ok(out.includes("HYDRAULIC RUBBER HOSE"));
 });

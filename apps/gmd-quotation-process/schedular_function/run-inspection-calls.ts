@@ -2,7 +2,7 @@
  * Scheduled job: inspection-call WhatsApp triggers (Mon-Sat 09:30 IST).
  *
  * Logic lives in `@gmd/inspection-calls/server`. With the "Sending is ON" setting off (the default) it only
- * builds and logs the messages. Sends go to the n8n webhook `N8N_WHATSAPP_WEBHOOK_URL`.
+ * builds and logs the messages. Sends go on the RabbitMQ queue `WHATSAPP_QUEUE` (`RABBITMQ_URL`), read by the WhatsApp (Evolution) worker.
  */
 
 import { runInspectionCalls, type RunResult } from "@gmd/inspection-calls/server";

@@ -250,7 +250,7 @@ function SettingsPanel({ actions }: { actions: CallsActions }) {
     <div className="flex min-h-0 flex-col gap-4 overflow-auto">
       <p className="text-sm text-muted-foreground">
         {view.values.live === "true" ? "Sending is ON: messages go to the numbers below." : "Sending is OFF: messages are built and logged but not sent."}
-        {!view.webhookConfigured && " The n8n webhook (N8N_WHATSAPP_WEBHOOK_URL) is not set on the server."} People: {PEOPLE.join(", ")}.
+        {!view.queueConfigured && " The WhatsApp queue (RABBITMQ_URL and WHATSAPP_QUEUE) is not set on the server."} People: {PEOPLE.join(", ")}.
       </p>
       <div className="grid max-w-3xl grid-cols-[18rem_12rem_auto_auto] items-center gap-x-3 gap-y-2">
         {[...keys, ...lotKeys].map((k) => {

@@ -115,6 +115,7 @@ export function withHardcodedL7Options(
 export const EXTRA_L_COMBOS: string[][] = [
   ["", "ELECTRICAL ITEMS", "", "PRESSURE TRANSMITTER", "", "STD", "", "ELECTRICAL"],
   ["", "ELECTRICAL ITEMS", "", "SMPS", "", "STD", "", "ELECTRICAL"],
+  ["", "", "", "HYDRAULIC RUBBER HOSE", "", "STD", "", "SPARES"],
 ];
 
 export const COL_INDEX_TO_DB_FIELD: Record<number, string> = {

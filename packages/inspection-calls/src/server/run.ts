@@ -5,6 +5,7 @@ import { computeStockAllocation } from "@gmd/stock-allocation/server";
 import type { InputsLoader } from "@gmd/stock-allocation/types";
 import { parseGmdDate } from "@gmd/ui/lib/dateParse";
 import { buildMessage, niceDate, type MessageItem } from "../message";
+import { whatsappPayload } from "../whatsappPayload";
 import { decide, expectedReady, isSunday, offerStep, upcomingStep, type Action } from "../rules";
 import type { Person } from "../types";
 import { loadSettingValues, positive } from "./settings";
@@ -55,15 +56,30 @@ function itemOf(t: Trigger, lines: Map<string, LiveLine>, byContract: Map<string
   };
 }
 
-/** POST to the n8n workflow that owns the WhatsApp Business number. */
-async function postWhatsApp(to: string, person: string, text: string, test: boolean): Promise<string | null> {
-  const url = process.env.N8N_WHATSAPP_WEBHOOK_URL;
-  if (!url) return "N8N_WHATSAPP_WEBHOOK_URL is not set.";
+/**
+ * Puts the message on the RabbitMQ queue the WhatsApp (Evolution) worker reads. Returns null once the broker has
+ * taken it, so "SENT" in the log means queued: delivery itself is the worker's.
+ */
+async function postWhatsApp(to: string, text: string): Promise<string | null> {
+  const url = process.env.RABBITMQ_URL, queue = process.env.WHATSAPP_QUEUE;
+  if (!url) return "RABBITMQ_URL is not set.";
+  if (!queue) return "WHATSAPP_QUEUE is not set.";
+  const { default: amqplib } = await import("amqplib");
+  let conn: Awaited<ReturnType<typeof amqplib.connect>> | null = null;
   try {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_WHATSAPP_WEBHOOK_KEY ?? "" }, body: JSON.stringify({ to, person, message: text, test }), signal: AbortSignal.timeout(20_000) });
-    return res.ok ? null : `n8n responded ${res.status}`;
+    // shortcut: one connection per message, fine for a handful a day; share a channel if this ever sends in bulk.
+    conn = await amqplib.connect(url, { timeout: 10_000 });
+    conn.on("error", () => {}); // a refused queue closes the connection; the await below already reports it
+    const ch = await conn.createConfirmChannel();
+    await ch.checkQueue(queue); // the queue is the worker's: never create or redeclare it from here
+    const body = whatsappPayload(to, text);
+    ch.sendToQueue(queue, Buffer.from(JSON.stringify(body)), { persistent: true, contentType: "application/json", messageId: body.id });
+    await ch.waitForConfirms();
+    return null;
   } catch (err) {
-    return err instanceof Error ? err.message : "Could not reach n8n.";
+    return `RabbitMQ: ${err instanceof Error ? err.message : "could not queue the message."}`;
+  } finally {
+    await conn?.close().catch(() => {});
   }
 }
 
@@ -171,7 +187,7 @@ export async function runInspectionCalls(loadInputs?: InputsLoader, now = new Da
     out.messages++;
     let status = "DRY_RUN", error: string | null = null;
     if (live) {
-      error = phone ? await postWhatsApp(phone, to, text, false) : "No WhatsApp number set for this person.";
+      error = phone ? await postWhatsApp(phone, text) : "No WhatsApp number set for this person.";
       status = !phone ? "NO_NUMBER" : error ? "FAILED" : "SENT";
     }
     await prisma.callMessageLog.createMany({ data: rows.map(({ t }) => ({ day: today, person: to, phone, contractNo: t.contractNo, itemCode: t.itemCode, triggerType: t.type, status, error, body: text })) });
@@ -204,10 +220,10 @@ export async function sendTestForContract(contractNoRaw: string, now = new Date(
     : [{ contractNo: mine[0].contractNo, party: mine[0].party, poNo: mine[0].poNo, project: mine[0].project, item: mine[0].itemName, qty: null, lotText: "", basis: "Sample (no open call for this contract)", windowStart: today, windowEnd: null, status: "Due today" }];
   const names = [...new Set(open.map((t) => t.person))].join(", ") || "Tridip";
   const text = `${buildMessage(items, link(), true)}\n\n(Test only: the live message goes to ${names}.)`;
-  const error = await postWhatsApp(phone, "Puja", text, true);
+  const error = await postWhatsApp(phone, text);
   await prisma.callMessageLog.createMany({
     data: items.map((i, n) => ({ day: today, person: "Puja", phone, contractNo: i.contractNo, itemCode: open[n]?.itemCode ?? mine[0].itemCode, triggerType: open[n]?.type ?? "TEST", status: error ? "TEST_FAILED" : "TEST_SENT", error, body: text })),
   });
   if (error) throw new Error(error);
-  return `Test sent to Puja for ${mine[0].contractNo}.`;
+  return `Test queued for Puja for ${mine[0].contractNo}.`;
 }
