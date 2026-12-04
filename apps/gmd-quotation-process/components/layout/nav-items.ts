@@ -17,6 +17,8 @@ export const NAV: NavEntry[] = [
       { label: "BIS Status", href: "/bis-status" },
       { label: "Order Status", href: "/order_status" },
       { label: "Ready to Bill", href: "/ready_to_bill" },
+      { label: "Inspection Calls", href: "/inspection_calls" },
+      { label: "Logistics", href: "/logistics" },
       { label: "Sales Register", href: "/sales_register" },
       { label: "Execution Registers", href: "/execution_registers" },
       { label: "Inspection Reports", href: "/inspection_reports" },
@@ -40,12 +42,21 @@ export const NAV: NavEntry[] = [
     ],
   },
   { label: "Technical", href: "/technical" },
+  {
+    label: "Masters",
+    items: [
+      { label: "Overview", href: "/masters" },
+      { label: "Audit Log", href: "/masters/audit" },
+    ],
+  },
   { label: "Docket Follow Up", href: "/docket_follow_up" },
   {
     label: "More",
     items: [
       { label: "Debtors", href: "/debtors" },
       { label: "LC and BOE", href: "/lc-boe" },
+      { label: "Daily Accounts Summary", href: "/accounts-summary" },
+      { label: "Debtor Reminders", href: "/debtor-reminders" },
       { label: "Creditors", href: "/creditors" },
       { label: "Upload Image", href: "/upload-image" },
       { label: "Data Sources", href: "/data-sources" },

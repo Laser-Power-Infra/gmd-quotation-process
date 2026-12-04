@@ -15,13 +15,18 @@ import valveSerialTableReducer from "@gmd/valve-serial/state";
 import executionRegistersReducer from "@gmd/execution-registers/state";
 import debtorsTableReducer from "@gmd/debtors/state";
 import lcBoeReducer from "@gmd/lc-boe/state";
+import debtorRemindersReducer from "@gmd/debtor-reminders/state";
+import accountsSummaryReducer from "@gmd/accounts-summary/state";
+import inspectionCallsReducer from "@gmd/inspection-calls/state";
 import serviceOrdersReducer from "@gmd/service-orders/state";
 import actuatorMappingReducer from "@gmd/actuator-mapping/state";
 import pendingDocketsReducer from "@gmd/pending-dockets/state";
 import orderStatusReducer from "@gmd/order-status/state";
+import logisticsReducer from "@gmd/logistics/state";
 import salesRegisterReducer from "@gmd/sales-register/state";
 import inspectionReportsTableReducer from "@gmd/inspection-reports/state";
 import drawingsTableReducer from "@gmd/drawings/state";
+import mastersAuditReducer from "@gmd/masters-core/state";
 
 export const makeStore = () => {
   return configureStore({
@@ -42,13 +47,18 @@ export const makeStore = () => {
       executionRegisters: executionRegistersReducer,
       debtorsTable: debtorsTableReducer,
       lcBoe: lcBoeReducer,
+      debtorReminders: debtorRemindersReducer,
+      accountsSummary: accountsSummaryReducer,
+      inspectionCalls: inspectionCallsReducer,
       serviceOrders: serviceOrdersReducer,
       actuatorMapping: actuatorMappingReducer,
       pendingDockets: pendingDocketsReducer,
       orderStatus: orderStatusReducer,
+      logistics: logisticsReducer,
       salesRegister: salesRegisterReducer,
       inspectionReportsTable: inspectionReportsTableReducer,
       drawingsTable: drawingsTableReducer,
+      mastersAudit: mastersAuditReducer,
     },
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware({

@@ -1,0 +1,16 @@
+{
+  "name": "@gmd/brs",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./match": "./src/match.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "tsx": "^4.19.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  }
+}

@@ -40,3 +40,24 @@ export function resolveCostChangeAnchor(input: {
 export function isOfferRevision(emailSentBy: string | null, oldRate: number | null, newRate: number | null): boolean {
   return !!emailSentBy && (oldRate?.toFixed(2) ?? null) !== (newRate?.toFixed(2) ?? null);
 }
+
+/** Enquiry columns the offer's "Terms & Conditions" block prints (lib/offer_letter.hbs, lib/offerPdf.ts). */
+export const OFFER_TERM_FIELDS = ["priceExWorks", "paymentTerms", "inspection", "pbg", "state"] as const;
+export type OfferTerms = { [K in (typeof OFFER_TERM_FIELDS)[number]]?: K extends "priceExWorks" ? boolean | null : string | null };
+
+/** The terms as the PDF prints them, so an edit that renders the same (e.g. pbg "NA" -> blank) is no revision. */
+export function renderedOfferTerms(e: OfferTerms): string[] {
+  const pbg = e.pbg && e.pbg !== "NA" ? e.pbg.match(/For\s+(\d+)\s+Months?/i) : null; // warranty months, default 18 (as offerPdf.ts)
+  return [
+    e.priceExWorks ? "Ex-Works" : "Firm",
+    (e.paymentTerms ?? "").trim(),
+    (e.inspection ?? "").trim(),
+    String(pbg ? parseInt(pbg[1], 10) : 18),
+    (e.state ?? "").trim(),
+  ];
+}
+
+/** A sent offer is out of date once any printed term changes. */
+export function isOfferTermRevision(emailSentBy: string | null, oldTerms: OfferTerms, newTerms: OfferTerms): boolean {
+  return !!emailSentBy && renderedOfferTerms(oldTerms).join("\u0000") !== renderedOfferTerms(newTerms).join("\u0000");
+}

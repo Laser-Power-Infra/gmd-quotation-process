@@ -67,8 +67,8 @@ export async function sendTenderWebhook(
   try {
     const response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({ type: "ted_docket", fields: payload }),
     });
     if (!response.ok) {
       console.error(

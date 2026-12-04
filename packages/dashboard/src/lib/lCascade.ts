@@ -8,6 +8,8 @@
 // This follows getTradingValveOptionsAction, which narrows the same way for
 // L8 = TRADING VALVE; here it is every row's own L8.
 
+import { EXTRA_L_COMBOS } from "./sheet-columns";
+
 export const L_HEADERS = [
   "L1",
   "L2-VALVE TYPE",
@@ -39,7 +41,10 @@ export function buildLCascade(
 ): LCascade {
   const idx = L_HEADERS.map((h) => headers.indexOf(h));
   // One compact tuple per catalogue row, in L_HEADERS order.
-  const combos: string[][] = catalogue.map((row) => idx.map((i) => cell(row, i)));
+  const combos: string[][] = [
+    ...catalogue.map((row) => idx.map((i) => cell(row, i))),
+    ...EXTRA_L_COMBOS,
+  ];
   const cache = new Map<string, string[]>();
 
   return (row, header) => {

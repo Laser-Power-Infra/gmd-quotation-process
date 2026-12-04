@@ -1223,6 +1223,7 @@ curl -X POST "$BASE/erp-contract-no?dryRun=1&fy=2025-26" -H "x-api-key: $GMD_SYN
 | `quantity` | the **sum** of the sheet's lines for that `(invoice, item code)`, **plus** any row folded in by the description merge; a non-numeric value is never summed — the first non-blank is kept |
 | `uom`, `lrNoDt`, `consigneeAddress`, `erpItemCode`, `consigneeName` | overwritten when the merged sheet value is non-blank and differs |
 | `state` | overwritten when the sheet value is a recognised Indian state and the canonical form differs; written in Title Case |
+| `truckNo`, `transporterCode` | from `TRUCKNO`, `TRPT_CODE`; overwritten when non-blank and differs. Optional columns: skipped when the tab lacks them |
 | `date` | **gap-fill only**, from `VRDATE` normalised to `dd-MMM-yyyy`: written when the DB cell is blank, never over a date MASTER supplied; also set on insert. Skipped when the tab has no `VRDATE` column |
 | blank / `-` `--` `—` `–` cells | never overwrite, never clear |
 | `invoiceNo` | match key, never written |

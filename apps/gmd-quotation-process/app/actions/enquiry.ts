@@ -22,6 +22,7 @@ import { mergeMandatoryCc, isBlockedPartyEmail } from "@/lib/enquiryEmailParty";
 import { isDeletableDuplicate } from "@/lib/pendingDocketMaterializer";
 import { NOT_SENT_CLOSURE_STATUS } from "@/lib/closureStatusSync";
 import { ASSIGNEE_FIELDS } from "@/lib/stageAgeing";
+import { OFFER_TERM_FIELDS, isOfferTermRevision, type OfferTerms } from "@/lib/rateAnchor";
 
 // People who can own a docket stage (Details / Cost / Validation / Send).
 export async function listAssignableUsersAction() {
@@ -657,6 +658,20 @@ export async function updateEnquiryItemAction(formData: {
       });
     }
 
+    // The dialog saves these terms on every submit, so compare with the stored ones before flagging a revision.
+    const prevTerms = await prisma.enquiry.findUnique({
+      where: { id: item.enquiryId },
+      select: { emailSentBy: true, offerRevised: true, priceExWorks: true, paymentTerms: true, inspection: true, pbg: true, state: true },
+    });
+    const nextTerms: OfferTerms = {
+      priceExWorks: prevTerms?.priceExWorks,
+      state: formData.state || null,
+      paymentTerms: formData.paymentTerms || null,
+      inspection: formData.inspection || null,
+      pbg: formData.pbg || null,
+    };
+    const termsRevised = !!prevTerms && !prevTerms.offerRevised && isOfferTermRevision(prevTerms.emailSentBy, prevTerms, nextTerms);
+
     // Update parent enquiry
     await prisma.enquiry.update({
       where: { id: item.enquiryId },
@@ -671,6 +686,7 @@ export async function updateEnquiryItemAction(formData: {
         pbg: formData.pbg || null,
         utility: formData.utility || null,
         orderStatus: formData.orderStatus || null,
+        ...(termsRevised ? { offerRevised: true } : {}),
       },
     });
 
@@ -1001,7 +1017,7 @@ export async function updateEnquiryFieldAction(
     }
     const prev = await prisma.enquiry.findUnique({
       where: { id: enquiryId },
-      select: { [field]: true },
+      select: { [field]: true, emailSentBy: true, offerRevised: true, priceExWorks: true, paymentTerms: true, inspection: true, pbg: true, state: true },
     });
     const oldVal = prev ? (prev as any)[field] : undefined;
     console.log(`[Server] updateEnquiryField enquiry=${enquiryId} field=${field} old="${oldVal}" new="${value}"`);
@@ -1022,6 +1038,12 @@ export async function updateEnquiryFieldAction(
     // Cross (un-approve) also clears the sent marker so a resend can happen.
     if (field === "emailApproved" && parsedVal !== true) {
       data.emailSentBy = null;
+    }
+    // A printed term changed after the offer went out: the next send is a Revised offer.
+    const before = prev as unknown as (OfferTerms & { emailSentBy: string | null; offerRevised: boolean }) | null;
+    if (before && !before.offerRevised && (OFFER_TERM_FIELDS as readonly string[]).includes(field)
+        && isOfferTermRevision(before.emailSentBy, before, { ...before, [field]: parsedVal })) {
+      data.offerRevised = true;
     }
     await prisma.enquiry.update({
       where: { id: enquiryId },

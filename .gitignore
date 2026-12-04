@@ -15,6 +15,7 @@ next-env.d.ts
 **/credentials.json
 **/token.json
 .env*
+!.env.example
 /tmp
 /public/offers
 /assets

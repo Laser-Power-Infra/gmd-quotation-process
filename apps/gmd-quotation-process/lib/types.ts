@@ -22,6 +22,7 @@ export interface EnquiryItemData {
   cfSetBreakdown?: unknown;
   /** Actuator link: codes from the actuator master and the cost build-up (see lib/actuatorCost.ts). */
   actuatorMake?: string | null;
+  actPt?: boolean | null; // position transmitter on the offer; null = from the item text
   actCode?: string | null;
   gbCode?: string | null;
   controlType?: string | null;

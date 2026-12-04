@@ -6,6 +6,7 @@ import {
   isBlankSheetValue,
   normalizeKey,
   normalizeVrDate,
+  SALE_BILL_OPTIONAL_COLUMN_MAP,
 } from "../lib/gmd_lib/execution-tracking-columns.js";
 import { canonicalizeState } from "../lib/supplyStateResolver.js";
 import {
@@ -28,6 +29,8 @@ function dbRow(over: Partial<DbRow> = {}): DbRow {
     quantity: "180",
     uom: "PCS",
     lrNoDt: "N.A.",
+    truckNo: null,
+    transporterCode: null,
     state: "Madhya Pradesh",
     consigneeAddress: "Ken Betwa Dam Project",
     erpItemCode: "FUM010036",
@@ -605,6 +608,18 @@ test("the row we are inserting is never renamed to free its own name", () => {
     alreadyRefreshed: new Set(),
   });
   assert.equal(plan, null);
+});
+
+test("TRUCKNO and TRPT_CODE are optional columns, written like any other owned field", () => {
+  assert.deepEqual(
+    SALE_BILL_OPTIONAL_COLUMN_MAP.map((m) => [m.sheet, m.db]),
+    [["TRUCKNO", "truckNo"], ["TRPT_CODE", "transporterCode"]],
+  );
+  const { changes } = computeFieldChanges(
+    record({ values: { quantity: "180", erpItemCode: "FUM010036", truckNo: "WB12AB1234", transporterCode: "T01" } }),
+    dbRow(),
+  );
+  assert.deepEqual(changes.map((c) => c.field), ["truckNo", "transporterCode"]);
 });
 
 test("a blocker whose code has no known name is left alone", () => {

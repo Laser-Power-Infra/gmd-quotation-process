@@ -48,6 +48,7 @@ RUN apt-get update \
        ca-certificates \
        fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
+    
 
 # Standalone output mirrors the monorepo layout and server.js runs from the app
 # folder, so runtime files (credentials.json, token.json, data/) live there too.

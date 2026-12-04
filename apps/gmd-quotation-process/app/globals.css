@@ -12,6 +12,7 @@
 @import "@gmd/actuator-mapping/styles.css";
 @import "@gmd/pending-dockets/styles.css";
 @import "@gmd/order-status/styles.css";
+@import "@gmd/logistics/styles.css";
 @import "@gmd/sales-register/styles.css";
 @import "@gmd/inspection-reports/styles.css";
 @import "@gmd/drawings/styles.css";

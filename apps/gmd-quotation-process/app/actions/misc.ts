@@ -911,6 +911,19 @@ export async function bulkUpdateValidationAction(itemIds: string[], validation: 
         }
       }
     }
+    if (normalized === "Yes" && existing.length > 0) {
+      // Item-level checks (lib/validationBlockers.ts): blocked items are skipped and reported, the rest validated.
+      const { loadValidationBlockers } = await import("@/lib/validationBlockersLoad");
+      const blockers = await loadValidationBlockers({ id: { in: existing.map((e) => e.id) } });
+      if (blockers.size > 0) {
+        skipped = [...skipped, ...[...blockers.values()].map((b) => ({ docketNumber: b.docketNumber, missing: [`${b.itemName}: ${b.reasons.join("; ")}`], items: 1 }))];
+        existing = existing.filter((e) => !blockers.has(e.id));
+        if (existing.length === 0) {
+          const f = skipped[0];
+          return { success: false, error: `Cannot set Validation = Yes: ${f.docketNumber} ${f.missing.join(", ")}${skipped.length > 1 ? ` (${skipped.length} dockets/items blocked)` : ""}` };
+        }
+      }
+    }
     const targetIds = existing.map((e) => e.id);
 
     console.log(`[Server] bulkValidation ids=${targetIds.length} set="${normalized ?? ""}" skippedDockets=${skipped.length}`);
@@ -1155,8 +1168,8 @@ export async function sendErpItemUpdateAction(
 
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, items }),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({ type: "erp_item", fields: { action: type, items } }),
     });
 
     if (!response.ok) {
@@ -1212,8 +1225,8 @@ export async function sendOpenItemsAction(
 
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, items }),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({ type: "erp_item", fields: { action: type, items } }),
     });
 
     if (!response.ok) {
@@ -1253,19 +1266,9 @@ export async function applyVaRulesAction(enquiryId: string) {
     await fetchContractReviewRatesAction(enquiry.items.filter((i) => i.erpItemCode).map((i) => i.id));
 
     const sent = !!enquiry.emailSentBy && !enquiry.offerRevised;
-    const prevByCode = new Map<string, number>();
-    if (!sent) {
-      const codes = [...new Set(enquiry.items.map((i) => i.erpItemCode).filter((c): c is string => !!c))];
-      const prior = await prisma.enquiry.findMany({
-        where: { id: { not: enquiryId }, partyName: { equals: enquiry.partyName.trim(), mode: "insensitive" }, emailSentBy: { not: null }, items: { some: { erpItemCode: { in: codes } } } },
-        orderBy: { enquiryDate: "desc" },
-        select: { items: { where: { erpItemCode: { in: codes }, quotedRate: { not: null } }, select: { erpItemCode: true, quotedRate: true } } },
-      });
-      for (const e of prior) for (const i of e.items) {
-        const r = parseFloat(i.quotedRate!);
-        if (r > 0 && !prevByCode.has(i.erpItemCode!)) prevByCode.set(i.erpItemCode!, r); // newest docket first
-      }
-    }
+    const { previousRatesByCode } = await import("@/lib/validationBlockersLoad");
+    const prevByCode = sent ? new Map<string, number>() : await previousRatesByCode(
+      enquiryId, enquiry.partyName, [...new Set(enquiry.items.map((i) => i.erpItemCode).filter((c): c is string => !!c))]);
 
     const { vaRuleRate } = await import("@/lib/vaRules");
     const { recalculateItem } = await import("@/lib/costCalculator");

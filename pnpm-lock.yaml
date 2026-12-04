@@ -26,6 +26,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.8.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@gmd/accounts-summary':
+        specifier: workspace:*
+        version: link:../../packages/accounts-summary
       '@gmd/actuator-mapping':
         specifier: workspace:*
         version: link:../../packages/actuator-mapping
@@ -44,6 +47,9 @@ importers:
       '@gmd/db-tender':
         specifier: workspace:*
         version: link:../../packages/db-tender
+      '@gmd/debtor-reminders':
+        specifier: workspace:*
+        version: link:../../packages/debtor-reminders
       '@gmd/debtors':
         specifier: workspace:*
         version: link:../../packages/debtors
@@ -53,12 +59,21 @@ importers:
       '@gmd/execution-registers':
         specifier: workspace:*
         version: link:../../packages/execution-registers
+      '@gmd/inspection-calls':
+        specifier: workspace:*
+        version: link:../../packages/inspection-calls
       '@gmd/inspection-reports':
         specifier: workspace:*
         version: link:../../packages/inspection-reports
       '@gmd/lc-boe':
         specifier: workspace:*
         version: link:../../packages/lc-boe
+      '@gmd/logistics':
+        specifier: workspace:*
+        version: link:../../packages/logistics
+      '@gmd/masters-core':
+        specifier: workspace:*
+        version: link:../../packages/masters-core
       '@gmd/order-status':
         specifier: workspace:*
         version: link:../../packages/order-status
@@ -531,6 +546,46 @@ importers:
         specifier: ^5
         version: 5.9.3
 
+  packages/accounts-summary:
+    dependencies:
+      '@gmd/db-quotation':
+        specifier: workspace:*
+        version: link:../db-quotation
+      '@gmd/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@reduxjs/toolkit':
+        specifier: ^2.12.0
+        version: 2.13.0(react-redux@9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1))(react@19.2.4)
+      react:
+        specifier: ^19
+        version: 19.2.4
+      react-dom:
+        specifier: ^19
+        version: 19.2.4(react@19.2.4)
+      react-redux:
+        specifier: ^9.3.0
+        version: 9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      sonner:
+        specifier: ^2.0.7
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   packages/actuator-mapping:
     dependencies:
       '@gmd/db-quotation':
@@ -567,6 +622,15 @@ importers:
       '@types/react-dom':
         specifier: ^19
         version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  packages/brs:
+    devDependencies:
       tsx:
         specifier: ^4.19.0
         version: 4.23.15
@@ -723,6 +787,46 @@ importers:
         specifier: ^7.8.0
         version: 7.10.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
 
+  packages/debtor-reminders:
+    dependencies:
+      '@gmd/db-quotation':
+        specifier: workspace:*
+        version: link:../db-quotation
+      '@gmd/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@reduxjs/toolkit':
+        specifier: ^2.12.0
+        version: 2.13.0(react-redux@9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1))(react@19.2.4)
+      react:
+        specifier: ^19
+        version: 19.2.4
+      react-dom:
+        specifier: ^19
+        version: 19.2.4(react@19.2.4)
+      react-redux:
+        specifier: ^9.3.0
+        version: 9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      sonner:
+        specifier: ^2.0.7
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   packages/debtors:
     dependencies:
       '@gmd/db-quotation':
@@ -852,6 +956,58 @@ importers:
         specifier: ^5
         version: 5.9.3
 
+  packages/inspection-calls:
+    dependencies:
+      '@gmd/db-stock':
+        specifier: workspace:*
+        version: link:../db-stock
+      '@gmd/db-tender':
+        specifier: workspace:*
+        version: link:../db-tender
+      '@gmd/stock-allocation':
+        specifier: workspace:*
+        version: link:../stock-allocation
+      '@gmd/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@reduxjs/toolkit':
+        specifier: ^2.12.0
+        version: 2.13.0(react-redux@9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1))(react@19.2.4)
+      amqplib:
+        specifier: ^2.0.1
+        version: 2.2.0
+      react:
+        specifier: ^19
+        version: 19.2.4
+      react-dom:
+        specifier: ^19
+        version: 19.2.4(react@19.2.4)
+      react-redux:
+        specifier: ^9.3.0
+        version: 9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      sonner:
+        specifier: ^2.0.7
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+    devDependencies:
+      '@types/amqplib':
+        specifier: ^0.10.8
+        version: 0.10.8
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   packages/inspection-reports:
     dependencies:
       '@gmd/db-quotation':
@@ -909,6 +1065,92 @@ importers:
       lucide-react:
         specifier: ^1.23.0
         version: 1.52.0(@types/react@19.3.0)(react@19.2.4)
+      react:
+        specifier: ^19
+        version: 19.2.4
+      react-dom:
+        specifier: ^19
+        version: 19.2.4(react@19.2.4)
+      react-redux:
+        specifier: ^9.3.0
+        version: 9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      sonner:
+        specifier: ^2.0.7
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  packages/logistics:
+    dependencies:
+      '@gmd/db-quotation':
+        specifier: workspace:*
+        version: link:../db-quotation
+      '@gmd/db-tender':
+        specifier: workspace:*
+        version: link:../db-tender
+      '@gmd/order-status':
+        specifier: workspace:*
+        version: link:../order-status
+      '@gmd/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@reduxjs/toolkit':
+        specifier: ^2.12.0
+        version: 2.13.0(react-redux@9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1))(react@19.2.4)
+      react:
+        specifier: ^19
+        version: 19.2.4
+      react-dom:
+        specifier: ^19
+        version: 19.2.4(react@19.2.4)
+      react-redux:
+        specifier: ^9.3.0
+        version: 9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      sonner:
+        specifier: ^2.0.7
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  packages/masters-core:
+    dependencies:
+      '@gmd/db-quotation':
+        specifier: workspace:*
+        version: link:../db-quotation
+      '@gmd/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@reduxjs/toolkit':
+        specifier: ^2.12.0
+        version: 2.13.0(react-redux@9.3.0(@types/react@19.3.0)(react@19.2.4)(redux@5.0.1))(react@19.2.4)
       react:
         specifier: ^19
         version: 19.2.4

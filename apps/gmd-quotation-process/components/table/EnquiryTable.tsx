@@ -741,7 +741,7 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
       if (skipped.length > 0) {
         const list = skipped.slice(0, 5).map((s) => `${s.docketNumber} (${s.missing.join(", ")})`).join("; ");
         const more = skipped.length > 5 ? ` and ${skipped.length - 5} more` : "";
-        toast.warning(`Skipped ${skipped.length} docket(s) with blank payment terms / inspection / PBG: ${list}${more}.`, { duration: 10000 });
+        toast.warning(`Skipped ${skipped.length} docket(s)/item(s) that failed the validation checks:${list}${more}.`, { duration: 10000 });
       }
     } catch (err: any) {
       const msg = typeof err === "string" ? err : err?.message || "Failed to update validation.";

@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import Google from "next-auth/providers/google"
 
+// .env.production is shared by several apps, and Auth.js only reads AUTH_URL. Unset on Vercel, which needs none.
+// Guarded: process.env stringifies, so assigning undefined would store "undefined" and break every auth route.
+if (process.env.TENDER_AUTH_URL) process.env.AUTH_URL ??= process.env.TENDER_AUTH_URL
+
 // Google sign-in is an allowlist: the account must already exist in users and be active.
 const googleEnabled = !!process.env.AUTH_GOOGLE_ID_TENDER
 const RECHECK_MS = 5 * 60 * 1000

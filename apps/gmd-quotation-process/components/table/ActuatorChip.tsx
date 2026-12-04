@@ -11,6 +11,7 @@ import { buildRfq, gmailComposeUrl, isOemRfq } from "@/lib/actuatorRfq";
 import { OLD_WD } from "@/lib/actuatorSelect";
 import { stockLabel, stockText, type ItemStock } from "@/lib/actuatorStock";
 import { costSplitText } from "@/lib/vaRules";
+import { actuatorFacts } from "@/lib/actuatorDisplay";
 import type { EnquiryItemData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 export default function ActuatorChip({ item, frozen }: { item: EnquiryItemData; frozen: boolean }) {
   const dispatch = useAppDispatch();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ make: "", control: "", origin: "", act: "", gb: "", adaptor: "", assembly: "" });
+  const [f, setF] = useState({ make: "", control: "", origin: "", act: "", gb: "", adaptor: "", assembly: "", pt: "" });
   const actuated = actuatorOp(item.operationType).act || (item.itemType ?? "").toUpperCase() === "ACTUATOR";
   if (!actuated) return null;
   const b = item.actuatorBreakdown as { pending?: string[]; text?: string; manualTotal?: number; selection?: { time?: number | null; flags?: string[] } } | null | undefined;
@@ -32,9 +33,10 @@ export default function ActuatorChip({ item, frozen }: { item: EnquiryItemData; 
   const stock = st && st.actCode === (item.actCode ?? null) && st.gbCode === (item.gbCode ?? null) ? st : null;
   const byHand = b?.manualTotal != null;
   const special = isOemRfq(item);
+  const facts = actuatorFacts(item); // make, model, selling price and functions: the same facts the offer prints
   const rfq = special ? buildRfq(item) : null;
   const show = () => {
-    setF({ make: item.actuatorMake ?? "", control: item.controlType ?? "", origin: item.valveOrigin === "IMPORTED" ? "IMPORTED" : "", act: item.actCode ?? "", gb: item.gbCode ?? "", adaptor: item.adaptorCost?.toString() ?? "", assembly: item.assemblyCost?.toString() ?? "" });
+    setF({ make: item.actuatorMake ?? "", control: item.controlType ?? "", origin: item.valveOrigin === "IMPORTED" ? "IMPORTED" : "", act: item.actCode ?? "", gb: item.gbCode ?? "", adaptor: item.adaptorCost?.toString() ?? "", assembly: item.assemblyCost?.toString() ?? "", pt: item.actPt == null ? "" : item.actPt ? "yes" : "no" });
     setOpen(true);
   };
   const save = async () => {
@@ -44,7 +46,7 @@ export default function ActuatorChip({ item, frozen }: { item: EnquiryItemData; 
     const patch = {
       actuatorMake: f.make || null, controlType: f.control || null, valveOrigin: f.origin || null,
       ...(repick ? {} : { actCode: f.act.trim() || null, gbCode: f.gb.trim() || null }),
-      adaptorCost: amt(f.adaptor), assemblyCost: amt(f.assembly),
+      adaptorCost: amt(f.adaptor), assemblyCost: amt(f.assembly), actPt: f.pt === "" ? null : f.pt === "yes",
     };
     if ([patch.adaptorCost, patch.assemblyCost].some((n) => n !== null && !(n >= 0))) { toast.error("Adaptor and assembly must be numbers, or blank."); return; }
     try { await dispatch(saveActuatorFields({ itemId: item.id, patch })).unwrap(); setOpen(false); }
@@ -66,6 +68,12 @@ export default function ActuatorChip({ item, frozen }: { item: EnquiryItemData; 
       {split && (
         <span title="Rate = valve x (1 + VA%) + actuator portion x 1.05, or x 1.10 from DN800 (cost loadings included)" className="block w-full text-[9px] text-right px-1 text-muted-foreground">
           {split}
+        </span>
+      )}
+      {facts && !special && !byHand && (facts.act || facts.gb) && (
+        <span title={facts.functions.join("\n")} className="block w-full text-[9px] text-right px-1">
+          <span className="font-bold">{[facts.act, facts.priceText ?? (pending ? `price pending${facts.pendingFirst ? `: ${facts.pendingFirst}` : ""}` : null)].filter(Boolean).join(" · ")}</span>
+          {facts.gb && <span className="block text-muted-foreground">+ Gearbox {facts.gb}</span>}
         </span>
       )}
       {rfq && (
@@ -93,7 +101,7 @@ export default function ActuatorChip({ item, frozen }: { item: EnquiryItemData; 
             {row("Make (blank = auto: Rotork, AUMA if the BOQ asks)", <select className={input} value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })}><option value="">-</option><option>AUMA</option><option>Rotork</option></select>)}
             {row("Control type", <select className={input} value={f.control} onChange={(e) => setF({ ...f, control: e.target.value })}><option value="">-</option>{CONTROL_TYPES.map((c) => <option key={c}>{c}</option>)}</select>)}
             {row("Valve origin (Imported = TFW torque and turns; changing it re-picks the codes)", <select className={input} value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })}><option value="">Indian</option><option value="IMPORTED">Imported</option></select>)}
-            <span />
+            {row("Position transmitter (4-20 mA); price is not affected", <select className={input} value={f.pt} onChange={(e) => setF({ ...f, pt: e.target.value })}><option value="">Auto: from item text</option><option value="yes">With PT</option><option value="no">Without PT</option></select>)}
             {row("ACT CODE",<input className={input} value={f.act} onChange={(e) => setF({ ...f, act: e.target.value })} />)}
             {row("GB CODE", <input className={input} value={f.gb} onChange={(e) => setF({ ...f, gb: e.target.value })} />)}
             {row("Adaptor / coupling (Rs, blank = estimate by flange)", <input className={input} inputMode="decimal" value={f.adaptor} onChange={(e) => setF({ ...f, adaptor: e.target.value })} />)}
