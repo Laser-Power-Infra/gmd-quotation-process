@@ -18,6 +18,7 @@ export const NAV: NavEntry[] = [
       { label: "Order Status", href: "/order_status" },
       { label: "Ready to Bill", href: "/ready_to_bill" },
       { label: "Inspection Calls", href: "/inspection_calls" },
+      { label: "Logistics", href: "/logistics" },
       { label: "Sales Register", href: "/sales_register" },
       { label: "Execution Registers", href: "/execution_registers" },
       { label: "Inspection Reports", href: "/inspection_reports" },

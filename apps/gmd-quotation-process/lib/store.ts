@@ -22,6 +22,7 @@ import serviceOrdersReducer from "@gmd/service-orders/state";
 import actuatorMappingReducer from "@gmd/actuator-mapping/state";
 import pendingDocketsReducer from "@gmd/pending-dockets/state";
 import orderStatusReducer from "@gmd/order-status/state";
+import logisticsReducer from "@gmd/logistics/state";
 import salesRegisterReducer from "@gmd/sales-register/state";
 import inspectionReportsTableReducer from "@gmd/inspection-reports/state";
 import drawingsTableReducer from "@gmd/drawings/state";
@@ -53,6 +54,7 @@ export const makeStore = () => {
       actuatorMapping: actuatorMappingReducer,
       pendingDockets: pendingDocketsReducer,
       orderStatus: orderStatusReducer,
+      logistics: logisticsReducer,
       salesRegister: salesRegisterReducer,
       inspectionReportsTable: inspectionReportsTableReducer,
       drawingsTable: drawingsTableReducer,

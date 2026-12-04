@@ -74,6 +74,7 @@ import { cell, findColumn, readSheetTabByGid, requireColumns } from "@/lib/gmd_l
 import {
   CONSIGNEE_NAME_FIELD,
   SALE_BILL_COLUMN_MAP,
+  SALE_BILL_OPTIONAL_COLUMN_MAP,
   SALE_BILL_KEY_HEADERS,
   executionTrackingSpreadsheetId,
   fiscalYearVariants,
@@ -117,6 +118,7 @@ const SAMPLE_SIZE = 5;
 /** Every field this sync owns, in report order. */
 const OWNED_FIELDS: readonly string[] = [
   ...SALE_BILL_COLUMN_MAP.map((m) => m.db),
+  ...SALE_BILL_OPTIONAL_COLUMN_MAP.map((m) => m.db),
   CONSIGNEE_NAME_FIELD,
 ];
 
@@ -178,6 +180,8 @@ export type DbRow = {
   quantity: string | null;
   uom: string | null;
   lrNoDt: string | null;
+  truckNo: string | null;
+  transporterCode: string | null;
   state: string | null;
   consigneeAddress: string | null;
   erpItemCode: string | null;
@@ -735,6 +739,8 @@ export async function runExecutionTrackingSync(
 
   // Date is optional and gap-fill only, so a missing header must not fail the run.
   const dateIdx = findColumn(headers, SALE_BILL_KEY_HEADERS.date);
+  // Likewise optional: TRUCKNO / TRPT_CODE.
+  const optionalIdx = SALE_BILL_OPTIONAL_COLUMN_MAP.map((m) => findColumn(headers, m.sheet));
 
   const accMap = await getAccNameMap();
   if (accMap.size === 0) {
@@ -766,6 +772,10 @@ export async function runExecutionTrackingSync(
       const raw = cell(row, fieldIdx[i]);
       if (isBlankSheetValue(raw)) return;
       values[mapping.db] = raw;
+    });
+    SALE_BILL_OPTIONAL_COLUMN_MAP.forEach((mapping, i) => {
+      const raw = cell(row, optionalIdx[i]); // "" when the column is absent
+      if (!isBlankSheetValue(raw)) values[mapping.db] = raw;
     });
 
     // Optional column: skipped when the tab does not carry it.
@@ -816,6 +826,8 @@ export async function runExecutionTrackingSync(
       quantity: true,
       uom: true,
       lrNoDt: true,
+      truckNo: true,
+      transporterCode: true,
       state: true,
       consigneeAddress: true,
       erpItemCode: true,

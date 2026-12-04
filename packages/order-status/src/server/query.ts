@@ -16,18 +16,18 @@ const FACET_LIMIT = 500;
 /** Quoted identifier; only ever called with constants and keys from ../columns. */
 const ident = (name: string) => Prisma.raw(`"${name}"`);
 const ccol = (key: string) => Prisma.raw(`c."${key}"`);
-const text = (column: string) => sql`btrim(coalesce(${Prisma.raw(column)}, ''))`;
+export const text = (column: string) => sql`btrim(coalesce(${Prisma.raw(column)}, ''))`;
 /** parseFloat of a sheet cell ("1,200" -> 1200, "12 nos" -> 12); NULL when it does not start with a number. */
-const num = (column: string) =>
+export const num = (column: string) =>
   sql`substring(replace(${text(column)}, ',', '') FROM '^[-+]?(?:[0-9]+[.]?[0-9]*|[.][0-9]+)(?:[eE][-+]?[0-9]{1,2})?')::float8`;
 /** A quantity: 0 when the cell is not a number. */
-const qty = (column: string) => sql`coalesce(${num(column)}, 0)`;
+export const qty = (column: string) => sql`coalesce(${num(column)}, 0)`;
 const MONTHS = Prisma.raw("ARRAY['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']");
 /**
  * dd-MMM-yy(yy) or ISO text -> date, as parseGmdDate reads it; NULL otherwise. Built as the 1st plus
  * days, so a junk day (31-Feb) rolls over instead of failing the whole query.
  */
-const day = (column: string) => {
+export const day = (column: string) => {
   const t = text(column);
   return sql`(CASE
     WHEN ${t} ~ '^[0-9]{1,2}-[A-Za-z]{3}-([0-9]{2}|[12][0-9]{3})$' THEN make_date(
@@ -45,7 +45,7 @@ const entry = sql`(${num('c."prodOrdQty"')} - ${num('c."balanceToProdEnt"')})`;
  * line shows as Bill / Dispatch for its whole qty. Prod entry qty = prod order qty − balance to prod
  * entry, NULL when either is unknown or the result is negative (@gmd/contract-review prodEntryQty).
  */
-const LINES = sql`SELECT x.*, CASE
+export const LINES = sql`SELECT x.*, CASE
     WHEN x."orderQty" > 0 AND x."billedQty" >= x."orderQty" THEN 5
     WHEN x."diQty" > x."billedQty" OR (cardinality(x."diDate") > 0 AND x."billedQty" < x."orderQty") THEN 4
     WHEN cardinality(x."inspectionNumber") > 0 THEN 3
@@ -82,7 +82,7 @@ const WITH = sql`WITH lines AS (${LINES}), c AS (${CONTRACTS})`;
 
 const escapeLike = (v: string) => v.replace(/([\\%_])/g, "\\$1");
 const squish = (v: string) => v.replace(/\s+/g, "");
-const contains = (expr: Prisma.Sql, value: string) =>
+export const contains = (expr: Prisma.Sql, value: string) =>
   sql`regexp_replace(${expr}, '[[:space:]]', '', 'g') ILIKE ${`%${escapeLike(squish(value))}%`}`;
 
 /** WHERE over `c`; `skip` drops one key's own filter so its facet (or the stage tiles) keep every option. */

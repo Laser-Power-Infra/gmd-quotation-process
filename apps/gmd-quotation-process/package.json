@@ -153,6 +153,7 @@
     "@gmd/drawings": "workspace:*",
     "@gmd/execution-registers": "workspace:*",
     "@gmd/inspection-reports": "workspace:*",
+    "@gmd/logistics": "workspace:*",
     "@gmd/order-status": "workspace:*",
     "@gmd/pending-dockets": "workspace:*",
     "@gmd/sales-register": "workspace:*",

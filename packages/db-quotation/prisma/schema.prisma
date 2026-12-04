@@ -312,6 +312,8 @@ model SupplyHistoryItem {
   value                          String?
   grossTotalInvoiceValue         String?
   lrNoDt                         String?
+  truckNo                        String?
+  transporterCode                String?
   deliveryDestination            String?
   consigneeAddress               String?
   consigneeName                  String?

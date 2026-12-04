@@ -72,6 +72,8 @@ export type SaleBillField =
   | "state"
   | "consigneeAddress"
   | "erpItemCode"
+  | "truckNo"
+  | "transporterCode"
   /** Not in `SALE_BILL_COLUMN_MAP`: optional column, gap-fill only. */
   | "date";
 
@@ -86,6 +88,15 @@ export const SALE_BILL_COLUMN_MAP: readonly { sheet: string; db: SaleBillField }
   { sheet: "CONSG_STATE_NAME", db: "state" },
   { sheet: "CONSIGNEE_ADD", db: "consigneeAddress" },
   { sheet: "ITEM_CODE", db: "erpItemCode" },
+];
+
+/**
+ * Same shape, but optional: a tab without these headers still syncs (they are
+ * resolved with `findColumn` and skipped when absent), unlike the required map above.
+ */
+export const SALE_BILL_OPTIONAL_COLUMN_MAP: readonly { sheet: string; db: SaleBillField }[] = [
+  { sheet: "TRUCKNO", db: "truckNo" },
+  { sheet: "TRPT_CODE", db: "transporterCode" },
 ];
 
 /**
