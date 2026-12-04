@@ -1,7 +1,7 @@
 // Shared master audit trail: diff two plain objects into MasterAuditLog rows.
 // Pure and DB-free so any master (db-quotation or db-tender host) can call it.
 
-export type MasterAction = "create" | "update" | "deactivate" | "reactivate";
+export type MasterAction = "create" | "update" | "deactivate" | "reactivate" | "delete";
 
 export interface AuditEntry {
   master: string;
@@ -21,7 +21,8 @@ export interface MasterChange {
   by: string;
   /** null = the record is being created. */
   before: Record<string, unknown> | null;
-  after: Record<string, unknown>;
+  /** null = the record is being deleted. */
+  after: Record<string, unknown> | null;
   /** Defaults to now. */
   at?: Date;
 }
@@ -39,6 +40,7 @@ export function diffMaster({ master, recordKey, by, before, after, at = new Date
   const row = (action: MasterAction, field: string | null, oldValue: string | null, newValue: string | null): AuditEntry => ({
     master, recordKey, action, field, oldValue, newValue, by, at,
   });
+  if (!after) return [row("delete", null, null, null)];
   if (!before) return [row("create", null, null, null)];
   const out: AuditEntry[] = [];
   for (const field of Object.keys(after)) {
