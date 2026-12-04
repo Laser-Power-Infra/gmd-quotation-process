@@ -37,8 +37,12 @@ export async function sendTechEvalFollowupViaN8n(
   try {
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({
+        type: "tech_eval_followup",
+        ...payload,
+        fields: { docketNumber: payload.docketNumber, markedAt: payload.markedAt },
+      }),
     });
     const text = await response.text().catch(() => "");
 

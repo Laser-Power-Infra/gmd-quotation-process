@@ -1168,8 +1168,8 @@ export async function sendErpItemUpdateAction(
 
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, items }),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({ type: "erp_item", fields: { action: type, items } }),
     });
 
     if (!response.ok) {
@@ -1225,8 +1225,8 @@ export async function sendOpenItemsAction(
 
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, items }),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: JSON.stringify({ type: "erp_item", fields: { action: type, items } }),
     });
 
     if (!response.ok) {

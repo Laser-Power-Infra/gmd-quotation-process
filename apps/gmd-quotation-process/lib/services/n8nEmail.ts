@@ -49,6 +49,7 @@ export async function sendDocketEmailViaN8n(
 
   try {
     const form = new FormData();
+    form.append("type", "gmd_docket");
     form.append("to", payload.to);
     form.append("cc", payload.cc ?? "");
     form.append("subject", payload.subject);
@@ -62,7 +63,11 @@ export async function sendDocketEmailViaN8n(
       payload.fileName,
     );
 
-    const response = await fetch(webhookUrl, { method: "POST", body: form });
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "x-api-key": process.env.N8N_MAIL_SERVICE_KEY ?? "" },
+      body: form,
+    });
     const text = await response.text().catch(() => "");
 
     if (!response.ok) {
