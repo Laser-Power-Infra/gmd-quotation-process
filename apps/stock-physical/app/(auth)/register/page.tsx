@@ -7,7 +7,6 @@ import { Label } from "@gmd/ui/components/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@gmd/ui/components/card"
 import Link from "next/link"
 import { toast } from "sonner"
-import { ALLOWED_EMAIL_DOMAINS } from "@/lib/registration"
 
 export default function RegisterPage() {
   const router = useRouter()
@@ -44,7 +43,7 @@ export default function RegisterPage() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Register</CardTitle>
-          <CardDescription>Company emails only ({ALLOWED_EMAIL_DOMAINS.map((d) => "@" + d).join(", ")}). New accounts need admin approval before login.</CardDescription>
+          <CardDescription>New accounts need admin approval before login.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
