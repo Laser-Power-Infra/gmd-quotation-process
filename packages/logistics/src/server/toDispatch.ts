@@ -11,12 +11,12 @@ import { buildOrderBy, buildWhere, facetSql, isFacet, pageBounds, selectList, wi
 
 const sql = Prisma.sql;
 const columns = COLUMNS.toDispatch;
-const SEARCH = ["contractNo", "party", "itemCode", "itemName"];
+const SEARCH = ["contractNo", "mcNo", "party", "itemCode", "itemName"];
 const DONE = STAGES.length - 1;
 
 // stageNo is not a column key, so no filter or sort can reach it.
 const BASE = sql`WITH lines AS (${LINES}), x AS (
-  SELECT l.id, l."contractNo", l."party", l."itemCode", l."itemName", btrim(coalesce(c."state", '')) AS "state", l."contractDate",
+  SELECT l.id, l."contractNo", btrim(coalesce(c."mcNo", '')) AS "mcNo", l."party", l."itemCode", l."itemName", btrim(coalesce(c."state", '')) AS "state", l."contractDate",
     l."orderQty", l."mcQty", l."prodEntryQty",
     array_to_string(l."offerNumber", ', ') AS "offers", array_to_string(l."inspectionNumber", ', ') AS "inspections",
     l."diQty", array_to_string(l."diDate", ', ') AS "diDates", l."billedQty", greatest(l."diQty" - l."billedQty", 0) AS "toDispatchQty",

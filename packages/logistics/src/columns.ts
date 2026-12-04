@@ -23,6 +23,7 @@ export const STAGE_FILTER_DEFAULT = ["Bill"];
 export const COLUMNS: Record<TabKey, Column[]> = {
   toDispatch: [
     { ...t("contractNo", "Contract no", 170, true), sticky: true },
+    t("mcNo", "MC no", 150, true), // GMD join key; the old "Job No" (Puja, guide 16)
     t("party", "Customer", 240, true),
     t("itemCode", "Item code", 140, true),
     t("itemName", "Item", 240, true),
@@ -53,5 +54,7 @@ export const COLUMNS: Record<TabKey, Column[]> = {
     n("lines", "Lines", 80),
     n("quantity", "Quantity"),
     n("invoiceValue", "Invoice value", 140),
+    n("serials", "Valve serials", 120), // read from the Valve Serial No register by invoice no; never written here
+    t("serialNos", "Serial nos", 260),
   ],
 };

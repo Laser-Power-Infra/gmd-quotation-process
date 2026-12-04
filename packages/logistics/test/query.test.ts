@@ -56,6 +56,9 @@ test("dispatched: default order is newest invoice first; date range and facets b
   const w = dispatchedWhere({ ...base, filters: { transporter: ["T1"] }, dateRanges: { invoiceDate: { from: "2026-01-01", to: "2026-01-31" } }, columnSearch: { truckNo: "wb 12" } });
   assert.deepEqual(w.values, ["T1", "%wb12%", "2026-01-01", "2026-01-31"]);
   assert.match(flat(dispatchedSql(base).rows), /LEFT JOIN "acc_master" a ON a\."acc_code" = s\."transporterCode"/);
+  // Valve serials are read from the register by invoice no, ignoring spaces and case.
+  assert.match(flat(dispatchedSql(base).rows), /FROM "valve_serial" .* LEFT JOIN v ON v\.k = upper\(regexp_replace\(g\."invoiceNo"/);
+  assert.match(flat(toDispatchSql(base).rows), /x\."mcNo" AS "mcNo"/);
 });
 
 test("slice: To dispatch opens on the Dispatch stage and the user can clear it", () => {

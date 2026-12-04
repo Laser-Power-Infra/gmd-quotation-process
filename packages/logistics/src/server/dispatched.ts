@@ -12,17 +12,22 @@ import { buildOrderBy, buildWhere, facetSql, isFacet, pageBounds, selectList, wi
 
 const sql = Prisma.sql;
 const columns = COLUMNS.dispatched;
-const SEARCH = ["invoiceNo", "party", "truckNo", "lrNoDt", "contractNo"];
+const SEARCH = ["invoiceNo", "party", "truckNo", "lrNoDt", "contractNo", "serialNos"];
+// Invoice numbers are typed by hand in the serial register: compare without spaces or case.
+const invKey = (c: string) => Prisma.raw(`upper(regexp_replace(${c}, '[[:space:]]', '', 'g'))`);
 const text = (c: string) => Prisma.raw(`coalesce(max(s."${c}"), '')`);
 
-const BASE = sql`WITH x AS (
+const BASE = sql`WITH v AS (
+  SELECT ${invKey('"invoiceNo"')} AS k, count(*)::int AS n, string_agg("serialNo", ', ' ORDER BY "serialNo") AS list
+  FROM "valve_serial" WHERE coalesce("invoiceNo", '') <> '' GROUP BY 1),
+x AS (SELECT g.*, coalesce(v.n, 0) AS "serials", coalesce(v.list, '') AS "serialNos" FROM (
   SELECT s."invoiceNo", max(${day('s."date"')}) AS "invoiceDate", ${text("partyName")} AS "party", ${text("consigneeAddress")} AS "consignee",
     ${text("deliveryDestination")} AS "destination", ${text("state")} AS "state", ${text("truckNo")} AS "truckNo",
     coalesce(nullif(max(a."acc_name"), ''), max(s."transporterCode"), '') AS "transporter", ${text("lrNoDt")} AS "lrNoDt",
     ${text("erpContractNo")} AS "contractNo", count(*)::int AS "lines", sum(${qty('s."quantity"')}) AS "quantity",
     max(${num('s."grossTotalInvoiceValue"')}) AS "invoiceValue"
   FROM "SupplyHistoryItem" s LEFT JOIN "acc_master" a ON a."acc_code" = s."transporterCode"
-  GROUP BY s."invoiceNo")`;
+  GROUP BY s."invoiceNo") g LEFT JOIN v ON v.k = ${invKey('g."invoiceNo"')})`;
 
 const FALLBACK = sql`x."invoiceDate" DESC NULLS LAST, x."invoiceNo"`;
 
