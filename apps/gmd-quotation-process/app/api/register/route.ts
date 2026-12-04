@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcrypt"
 import { z } from "zod"
-import { isRestricted } from "@/lib/access"
+import { PENDING_ROLE, isRestricted } from "@/lib/access"
 import { emailSchema } from "@/lib/email"
 
 const schema = z.object({
@@ -23,8 +23,8 @@ export async function POST(req: Request) {
     const existing = await prisma.user.findUnique({ where: { email } })
     if (existing) return NextResponse.json({ error: "Email already registered" }, { status: 409 })
     const hash = await bcrypt.hash(password, 10)
-    const user = await prisma.user.create({ data: { name: name || null, email, password: hash, role: "user" } })
-    return NextResponse.json({ success: true, id: user.id })
+    const user = await prisma.user.create({ data: { name: name || null, email, password: hash, role: PENDING_ROLE } })
+    return NextResponse.json({ success: true, id: user.id, pendingApproval: true })
   } catch (e) {
     // Two concurrent requests can both pass the findUnique check; the unique index rejects the second.
     if ((e as { code?: string })?.code === "P2002") return NextResponse.json({ error: "Email already registered" }, { status: 409 })

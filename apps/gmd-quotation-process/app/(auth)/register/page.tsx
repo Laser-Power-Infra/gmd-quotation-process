@@ -29,7 +29,7 @@ export default function RegisterPage() {
         toast.error(data.error || "Registration failed")
         return
       }
-      toast.success("Registered — please login")
+      toast.success("Registered — an admin must approve your account before you can log in")
       router.push("/login")
     } catch (err: any) {
       toast.error(err.message || "Registration failed")
@@ -43,7 +43,7 @@ export default function RegisterPage() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Register</CardTitle>
-          <CardDescription>Create account as user. Role upgrades are assigned by backend admin only.</CardDescription>
+          <CardDescription>New accounts need admin approval before login.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">

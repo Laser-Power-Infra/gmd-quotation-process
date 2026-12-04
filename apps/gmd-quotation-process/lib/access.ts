@@ -1,6 +1,13 @@
 /** Vercel sets VERCEL itself; the local server does not, so it stays open to everyone. */
 export const isRestricted = () => !!process.env.VERCEL;
 
+/** Self-registered accounts get this role and cannot sign in until an admin changes it (e.g. to "user"). */
+export const PENDING_ROLE = "pending";
+
+/** Sign-in rule for a User row: active and approved by an admin. */
+export const canSignIn = (user: { active: boolean; role: string } | null | undefined) =>
+  !!user && user.active && user.role !== PENDING_ROLE;
+
 /** Throws unless the deployment is open or the caller is an admin/developer. Call first in every action. */
 export async function requireAccess() {
   if (!isRestricted()) return;

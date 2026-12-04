@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isRestricted, requireAccess, denyIfNoAccess } from '../lib/access.js'
+import { isRestricted, requireAccess, denyIfNoAccess, canSignIn, PENDING_ROLE } from '../lib/access.js'
 
 const APP = path.join(import.meta.dirname, '..', 'app')
 // "use server" files under lib/ are browser-callable too.
@@ -104,4 +104,13 @@ test('only the drawings action file uses requireDrawingsAccess, and it never fal
     .map(rel)
   assert.deepEqual(users, [DRAWINGS_GUARD_FILE])
   assert.doesNotMatch(fs.readFileSync(path.join(APP, DRAWINGS_GUARD_FILE), 'utf8'), /requireAccess\(\)/)
+})
+
+test('a self-registered account cannot sign in until an admin approves it', () => {
+  assert.equal(canSignIn({ active: true, role: PENDING_ROLE }), false)
+  assert.equal(canSignIn({ active: true, role: 'user' }), true)
+  assert.equal(canSignIn({ active: false, role: 'user' }), false)
+  assert.equal(canSignIn(null), false)
+  const route = fs.readFileSync(path.join(APP, 'api/register/route.ts'), 'utf8')
+  assert.match(route, /role: PENDING_ROLE/)
 })

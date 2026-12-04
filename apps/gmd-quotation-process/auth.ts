@@ -1,16 +1,21 @@
-import NextAuth from "next-auth"
+import NextAuth, { CredentialsSignin } from "next-auth"
 import Credentials from "next-auth/providers/credentials"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcrypt"
 import { z } from "zod"
 import { emailSchema } from "@/lib/email"
 import Google from "next-auth/providers/google"
+import { PENDING_ROLE, canSignIn } from "@/lib/access"
+
+class PendingApproval extends CredentialsSignin {
+  code = "pending_approval"
+}
 
 // .env.production is shared by several apps, and Auth.js only reads AUTH_URL. Unset on Vercel, which needs none.
 // Guarded: process.env stringifies, so assigning undefined would store "undefined" and break every auth route.
 if (process.env.QUOTATION_AUTH_URL) process.env.AUTH_URL ??= process.env.QUOTATION_AUTH_URL
 
-// Google sign-in is an allowlist: the account must already exist in User and be active.
+// Google sign-in is an allowlist: the account must already exist in User, be active and be approved.
 const googleEnabled = !!process.env.AUTH_GOOGLE_ID_QUOTATION
 const RECHECK_MS = 5 * 60 * 1000
 
@@ -19,7 +24,7 @@ async function findAllowedUser(email: string) {
     where: { email: { equals: email.trim().toLowerCase(), mode: "insensitive" } },
     select: { id: true, role: true, active: true },
   })
-  return user && user.active ? user : null
+  return user && canSignIn(user) ? user : null
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -45,6 +50,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!user || !user.password || !user.active) return null
         const ok = await bcrypt.compare(password, user.password)
         if (!ok) return null
+        if (user.role === PENDING_ROLE) throw new PendingApproval()
         return {
           id: user.id,
           email: user.email,
@@ -80,9 +86,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         t.id = (user as any).id
         t.checkedAt = Date.now()
       } else if (t.id && Date.now() - (t.checkedAt ?? 0) > RECHECK_MS) {
-        // Ends the session of a user who was deactivated, and picks up role changes.
+        // Ends the session of a user who was deactivated or set back to pending, and picks up role changes.
         const dbUser = await prisma.user.findUnique({ where: { id: t.id }, select: { role: true, active: true } })
-        if (!dbUser || !dbUser.active) return null
+        if (!dbUser || !canSignIn(dbUser)) return null
         t.role = dbUser.role
         t.checkedAt = Date.now()
       }

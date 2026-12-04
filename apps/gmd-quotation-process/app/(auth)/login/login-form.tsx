@@ -23,6 +23,10 @@ export default function LoginForm({ googleEnabled, authUrl }: { googleEnabled: b
     setLoading(true)
     const res = await signIn("credentials", { email, password, redirect: false })
     setLoading(false)
+    if (res?.code === "pending_approval") {
+      toast.error("Your account is awaiting admin approval")
+      return
+    }
     if (res?.error) {
       toast.error("Invalid email or password")
       return
