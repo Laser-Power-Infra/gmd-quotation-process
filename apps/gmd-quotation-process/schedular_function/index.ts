@@ -292,3 +292,8 @@ export {
   runScheduledInspectionCalls,
   type ScheduledInspectionCallsResult,
 } from "./run-inspection-calls";
+
+export {
+  runScheduledUtilityApprovals,
+  type ScheduledUtilityApprovalsResult,
+} from "./run-utility-approvals";

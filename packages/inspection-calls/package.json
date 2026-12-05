@@ -5,6 +5,7 @@
   "exports": {
     "./ui": "./src/ui/InspectionCallsPage.tsx",
     "./server": "./src/server/index.ts",
+    "./whatsapp": "./src/server/whatsapp.ts",
     "./columns": "./src/columns.ts",
     "./types": "./src/types.ts",
     "./rules": "./src/rules.ts",
