@@ -53,6 +53,7 @@ import { ConfirmDialog } from "@/components/chat/ConfirmDialog";
 import { isInternalEmail } from "@/lib/enquiryEmailParty";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@gmd/ui/components/dialog";
 import { Button } from "@gmd/ui/components/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@gmd/ui/components/popover";
 import { cn } from "@/lib/utils";
 import { formatIndianNumber, cleanNumberInput, hasNumberChanged } from "@/lib/formatCurrency";
 import { looseIncludes } from "@/lib/squish";
@@ -196,20 +197,17 @@ function OthersInlineMultiSelect({
   };
   const display = safeValue.length === 0 ? "-" : safeValue.join(", ");
   return (
-    <div className="relative">
-      <button
+    // Popover portals above the table; an absolute panel inside the cell gets painted over by later rows.
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
         type="button"
-        onClick={() => setOpen((o) => !o)}
         className="w-full min-h-[26px] rounded border border-border bg-background px-1.5 py-1 text-[10px] text-left truncate hover:bg-accent flex items-center justify-between gap-1"
         title={display}
       >
         <span className="truncate flex-1">{display}</span>
         <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute top-7 left-0 z-50 w-48 rounded border border-border bg-popover shadow-lg p-2 flex flex-col gap-1 max-h-48 overflow-auto">
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-48 rounded border border-border bg-popover shadow-lg p-2 flex flex-col gap-1 max-h-48 overflow-auto">
             {safeOptions.map((opt) => {
               const checked = safeValue.includes(opt);
               return (
@@ -223,10 +221,8 @@ function OthersInlineMultiSelect({
               <button type="button" onClick={() => { onChange([]); setOpen(false); }} className="text-[10px] text-muted-foreground hover:underline">Clear</button>
               <button type="button" onClick={() => setOpen(false)} className="text-[10px] text-blue-600 dark:text-blue-300 font-bold hover:underline">Done</button>
             </div>
-          </div>
-        </>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
