@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ACT_RULES, adaptorEstimate, assemblyEstimate, handPicks, HAND_ACT, HAND_GB, HAND_MAKE, OLD_WD, RATE_FLAG, RM_NEW, selectActuator, SINGLE_PHASE,
+  ACT_RULES, adaptorEstimate, assemblyEstimate, handPicks, HAND_ACT, HAND_GB, HAND_MAKE, OLD_WD, PN_ESTIMATE, RATE_FLAG, RM_NEW, selectActuator, SINGLE_PHASE,
   rmLookupCodes, specTime, TYPED_WEAK, type Master, type SelectInput,
 } from '../lib/actuatorSelect.js'
 import { planActuator, SPECIAL_OEM } from '../lib/actuatorCost.js'
@@ -224,6 +224,23 @@ test('codes typed by hand: RM rate first, sheet price as fallback; the other par
   // linked before the live sheet: MAPPING codes and the AUMA default were auto-filled; a typed ERP code was not
   assert.deepEqual(handPicks({ actuatorMake: 'AUMA', actCode: 'ACT-AU-SA12', gbCode: 'GB-AU-125.2' }, {}, MASTER), { make: null, actCode: null, gbCode: null })
   assert.equal(handPicks({ gbCode: 'RED070005' }, {}, MASTER).gbCode, 'RED070005')
+  // ...also when the sheet has since renamed or dropped that code (ACT-AU-SA07.2, ACT-RT-IQ20): it was never typed, so it is picked again
+  assert.deepEqual(handPicks({ actuatorMake: 'AUMA', actCode: 'ACT-AU-SA07.2', gbCode: 'GB-AU-50.3' }, {}, MASTER), { make: null, actCode: null, gbCode: null })
+  assert.equal(handPicks({ actCode: 'ACT-RT-IQ20' }, {}, MASTER).actCode, null)
+})
+
+test('a sluice at PN25 / PN30 / PN40 with no MAPPING row takes the PN16 torque x PN/16 and says so (Puja, 4 Dec 2026)', () => {
+  const pick = (mapKey: string) => selectActuator({ mapKey, actuatorItem: false, qty: 1, text: '' }, MASTER, new Map(), new Map())
+  const base = pick('SLUICE|150|PN16').selection
+  for (const [pn, f] of [['PN25', 25 / 16], ['PN30', 25 / 16], ['PN40', 40 / 16]] as const) {
+    const s = pick(`SLUICE|150|${pn}`).selection
+    assert.equal(s.requiredTorque, Math.round(base.requiredTorque! * f), pn)
+    assert.equal(s.topFlange, base.topFlange)
+    assert.ok(s.flags.some((x) => x.startsWith(PN_ESTIMATE)), pn)
+  }
+  assert.ok(!base.flags.some((x) => x.startsWith(PN_ESTIMATE)))
+  assert.equal(pick('SLUICE|9999|PN40').selection.requiredTorque, null) // no PN16 row either: still pending
+  assert.equal(pick('BFV|500|PN25').selection.requiredTorque, null) // the factor is for sluice valves only
 })
 
 test('RM lookup codes include the generic model codes, stock / Viral ERP codes and typed codes (production fed an empty rate map without them)', () => {

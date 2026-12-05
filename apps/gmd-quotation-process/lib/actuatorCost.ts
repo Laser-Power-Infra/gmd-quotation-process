@@ -38,14 +38,19 @@ export const isActuated = (it: { operationType?: string | null; itemType?: strin
 export const bareValveOf = (it: { productCost: number | null; bareValveCost: number | null; lastTotal: number | null }): number | null =>
   it.productCost != null && !(it.lastTotal != null && Math.abs(it.productCost - it.lastTotal) < 0.01) ? it.productCost : it.bareValveCost;
 
+// At GMD a Class 300 valve is used for a PN40 requirement: no PN50 (Puja, 4 Dec 2026).
+const CLASS_PN: Record<string, number> = { "150": 20, "300": 40, "600": 100 };
+
 /** TYPE|DN|PN. An ACTUATOR line has no valve type of its own, so it is read from the details (item name). */
 export function deriveMapKey(it: { itemType?: string | null; itemName?: string | null; size?: string | null; pnRating?: string | null }): string | null {
   const isActuator = (it.itemType ?? "").trim().toUpperCase() === "ACTUATOR";
   const type = mapType(isActuator ? matchItemType(it.itemName) : it.itemType);
   const dn = /\d+/.exec(it.size ?? "")?.[0];
-  // Dual rating "PN-10/16": the higher one sizes the actuator (PN16). Anything else with two numbers ("PN 1.6") is not derivable.
-  const list = /^\D*(\d+(?:\s*\/\s*\d+)*)\D*$/.exec(it.pnRating ?? "")?.[1];
-  const pn = list && Math.max(...list.split("/").map(Number));
+  // Puja, 4 Dec 2026: a PN anywhere in the text wins ("CLASS-300#/PN-40" is PN40); a band takes the higher one, which sizes
+  // the actuator ("PN-10/16" is PN16, "PN-20/25/30" is PN30); a class alone maps to its PN. A decimal ("PN 1.6") is not derivable.
+  const list = /PN[\s-]*(\d+(?:\s*\/\s*\d+)*)(?![\d.])/i.exec(it.pnRating ?? "")?.[1];
+  const cls = /CLASS[\s-]*(\d+)/i.exec(it.pnRating ?? "")?.[1];
+  const pn = list ? Math.max(...list.split("/").map(Number)) : cls && CLASS_PN[cls];
   return type && dn && pn ? `${type}|${Number(dn)}|PN${pn}` : null;
 }
 

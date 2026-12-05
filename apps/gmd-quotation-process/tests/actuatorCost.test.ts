@@ -15,6 +15,14 @@ test('MAP KEY from item type, size and PN; ACTUATOR lines read the valve type fr
   assert.equal(deriveMapKey({ itemType: 'ACTUATOR', itemName: 'Electric actuator for BFV', size: '1900', pnRating: 'PN-16' }), 'BFV|1900|PN16')
   assert.equal(deriveMapKey({ itemType: 'BUTTERFLY VALVE', size: '500', pnRating: 'PN-10/16' }), 'BFV|500|PN16') // dual rating: the higher one sizes the actuator
   assert.equal(deriveMapKey({ itemType: 'BUTTERFLY VALVE', size: '500', pnRating: 'PN 1.6' }), null) // not a "/" list
+  // Puja, 4 Dec 2026: a PN anywhere in the text wins; a class alone maps 150 -> PN20, 300 -> PN40, 600 -> PN100; bands keep the highest.
+  const sluice = (pnRating: string) => deriveMapKey({ itemType: 'SLUICE VALVE-METAL-RISING', size: '200', pnRating })
+  assert.equal(sluice('CLASS-300#/PN-40'), 'SLUICE|200|PN40')
+  assert.equal(sluice('PN-20/25/30'), 'SLUICE|200|PN30')
+  assert.equal(sluice('CLASS-300#'), 'SLUICE|200|PN40')
+  assert.equal(sluice('Class 150'), 'SLUICE|200|PN20')
+  assert.equal(sluice('CLASS-600#'), 'SLUICE|200|PN100')
+  assert.equal(sluice('CLASS-900#'), null)
   assert.equal(deriveMapKey({ itemType: 'CHECK VALVE', size: '500', pnRating: 'PN-16' }), null)
   assert.equal(deriveMapKey({ itemType: 'BUTTERFLY VALVE', size: null, pnRating: 'PN-16' }), null)
 })

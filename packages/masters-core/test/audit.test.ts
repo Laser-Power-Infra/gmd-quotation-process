@@ -11,6 +11,11 @@ test("create writes one row, no field", () => {
   assert.deepEqual(rows, [{ ...base, action: "create", field: null, oldValue: null, newValue: null }]);
 });
 
+test("delete writes one row, no field", () => {
+  const rows = diffMaster({ ...base, before: { name: "NTPC" }, after: null });
+  assert.deepEqual(rows, [{ ...base, action: "delete", field: null, oldValue: null, newValue: null }]);
+});
+
 test("update writes one row per changed field with old/new, user and date", () => {
   const rows = diffMaster({ ...base, before: { name: "NTPC", state: "UP", n: 1 }, after: { name: "NTPC", state: "MP", n: 2 } });
   assert.deepEqual(

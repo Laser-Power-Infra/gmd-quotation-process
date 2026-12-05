@@ -17,6 +17,8 @@ export const OLD_WD = "old-stock actuator (old wiring diagram) – approval need
 export const NO_TFW = "no imported (TFW) data for this size";
 export const NO_TFW_FLANGE = "adaptor: the imported (TFW) data has no top flange for this size – type the adaptor amount in the Actuator dialog";
 export const IMPORTED_FLAG = "Imported (TFW) data";
+export const PN_ESTIMATE = "torque estimated, no MAPPING row";
+const PN_FACTOR: Record<string, number> = { PN25: 25 / 16, PN30: 25 / 16, PN40: 40 / 16 };
 
 /** Makes a customer accepts, by party name (Puja, 17 Nov: "only AUMA is acceptable to Kalpataru"). The automatic pick stays inside them. */
 // shortcut: typed here for one customer, move to a master (party -> accepted makes) when a second customer needs it.
@@ -113,7 +115,13 @@ export function selectActuator(i: SelectInput, m: Master, free: Map<string, numb
   const impType = !imported ? null : /^SLUICE/.test(type ?? "") ? "SLUICE-IMP" : /^BFV/.test(type ?? "") ? "BFV-IMP" : null;
   const imp = impType ? m.imported.find((r) => r.mapKey === `${impType}|${dn}|${pn}`) : undefined;
   const valveType = imported ? impType ?? type : type;
-  const row = imported ? undefined : m.mappings.find((r) => r.mapKey === i.mapKey);
+  const exact = imported ? undefined : m.mappings.find((r) => r.mapKey === i.mapKey);
+  // A sluice above PN16 with no row of its own: the PN16 row's required torque x PN/16, top flange as PN16, until the sheet
+  // gets a proper row (Puja, 4 Dec 2026). The PN30 key is the PN-20/25/30 band, which her own PN30 rows size as PN25.
+  const factor = !imported && !exact && /^SLUICE/.test(type ?? "") ? PN_FACTOR[pn ?? ""] : undefined;
+  const pn16 = factor ? m.mappings.find((r) => r.mapKey === `${type}|${dn}|PN16`) : undefined;
+  const scaled: Row | undefined = pn16 && num(pn16.requiredTorque) != null ? { ...pn16, mapKey: i.mapKey, requiredTorque: Math.round(num(pn16.requiredTorque)! * factor!) } : undefined;
+  const row = exact ?? scaled;
   // No approved-make list is recorded: a BOQ text naming one make only gets that make; naming both or neither, the cheaper.
   const named = ["Rotork", "AUMA"].filter((mk) => new RegExp(`\\b${mk}\\b`, "i").test(i.text));
   const handMake = ["Rotork", "AUMA"].find((mk) => same(i.make, mk));
@@ -128,7 +136,8 @@ export function selectActuator(i: SelectInput, m: Master, free: Map<string, numb
   const sel: Selection = {
     status: "PENDING", mapKey: i.mapKey, valveType, dn: dn ? Number(dn) : null, pn, qty: i.qty, requiredTorque, actNeed: null,
     topFlange: imp ? imp.valveFlange : str(row?.valveFlange), act: null, gb: null, adaptor: null, assembly: null, time: null, timeLimit,
-    aumaRequired: wanted.length === 1 && wanted[0] === "AUMA", flags: [...(imported ? [IMPORTED_FLAG] : []), ...(handMake ? [HAND_MAKE] : [])],
+    aumaRequired: wanted.length === 1 && wanted[0] === "AUMA",
+    flags: [...(imported ? [IMPORTED_FLAG] : []), ...(handMake ? [HAND_MAKE] : []), ...(scaled ? [`${PN_ESTIMATE} (PN16 x ${pn === "PN40" ? "40" : "25"}/16)`] : [])],
   };
   if (/special/i.test(str(row?.gearbox) ?? "")) return { selection: { ...sel, status: "OEM RFQ", flags: [SPECIAL_OEM] }, missing: [] };
 
@@ -296,15 +305,18 @@ export function handPicks(
   const makeChanged = patch.actuatorMake !== undefined && patch.actuatorMake !== (it.actuatorMake ?? null);
   const keep = (typed: string | null | undefined, stored: string | null | undefined, auto: (c: string) => boolean) =>
     typed !== undefined && typed !== (stored ?? null) ? typed?.trim() || null : !stored || auto(stored) ? null : stored;
+  // With no pick stored, a code shaped like a master code was auto-filled from the old MAPPING even if the sheet has since
+  // renamed or dropped it (ACT-AU-SA07.2, ACT-RT-IQ20, GB-AU-50.3): kept as "typed" it stays price pending for ever.
+  const masterShaped = (c: string) => /^(ACT|GB)-/i.test(c);
   return {
     // The pick writes the make it chose, marking a typed one; a selection stored before 20 Nov (no time) wrote the old default.
     make: keep(patch.actuatorMake, it.actuatorMake, (c) => !last || (last.time !== undefined ? !last.flags.includes(HAND_MAKE) : c === (last.aumaRequired ? "AUMA" : "Rotork"))),
     actCode: keep(patch.actCode, it.actCode, (c) => makeChanged || (last
       ? !last.flags.includes(HAND_ACT) && c === (last.act?.actCode ?? last.act?.model)
-      : m.actuators.some((a) => a.actCode === c))),
+      : masterShaped(c) || m.actuators.some((a) => a.actCode === c))),
     gbCode: keep(patch.gbCode, it.gbCode, (c) => makeChanged || (last
       ? !last.flags.includes(HAND_GB) && c === last.gb?.gbCode
-      : [...m.gearboxes, ...m.viralGearboxes].some((g) => g.gbCode === c))),
+      : masterShaped(c) || [...m.gearboxes, ...m.viralGearboxes].some((g) => g.gbCode === c))),
   };
 }
 

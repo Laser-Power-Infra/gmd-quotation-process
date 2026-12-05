@@ -19,5 +19,5 @@ export const MASTERS: MasterInfo[] = [
   { key: "notifRule", label: "Notification rules", href: "/masters/notification-rules", phase: 1, live: false },
   { key: "valveAttr", label: "Valve attribute master", href: "/masters/valve-attributes", phase: 1, live: false },
   { key: "flange", label: "Flange drilling master", href: "/technical", phase: 1, live: false },
-  { key: "purchaseAllocation", label: "Purchase allocations", href: "/v2/purchase", phase: 1, live: false },
+  { key: "purchaseAllocation", label: "Purchase allocations", href: "/v2/purchase", phase: 1, live: true },
 ];

@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { loginRequired, requireAccess } from "@/lib/access";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { addBooking, addPurchaseAllocation, computeStockAllocation, deletePurchaseAllocation, updatePurchaseAllocation, deleteBooking, listAllocationLogPage, lockOffer, unlockOffer, updateBooking } from "@gmd/stock-allocation/server";
+import { auditMaster } from "@gmd/masters-core/server";
+import { stockPrisma } from "@gmd/db-stock";
 import type { Basis, NewPurchaseAllocation } from "@gmd/stock-allocation/types";
 import type { PurchaseViewKey } from "@gmd/stock-allocation/purchase-view";
 import { listPurchaseViewFacet, listPurchaseViewPage } from "@gmd/stock-allocation/server/purchase-view";
@@ -66,17 +68,34 @@ export async function loadLogPageAction(query: TableQuery) {
   return run(async () => { await requireAccess(); return listAllocationLogPage(query); }, false);
 }
 
+// Purchase allocations also go to the master audit log (/masters/audit), keyed as the user reads them.
+type PaRow = { poNo: string; poLineNo: string; contractNo: string; itemCode: string } & Record<string, unknown>;
+const paKey = (r: PaRow) => `PO ${r.poNo}/${r.poLineNo} · ${r.contractNo} · ${r.itemCode}`;
+const paAudit = (by: string | null, before: PaRow | null, after: PaRow | null) =>
+  auditMaster({ master: "purchaseAllocation", recordKey: paKey((after ?? before)!), by: by ?? "unknown", before, after });
+
 export async function addPurchaseAllocationAction(input: NewPurchaseAllocation) {
   const denied = await loginRequired(); if (denied) return denied;
-  return run(async () => { await requireAccess(); return addPurchaseAllocation({ ...input, source: "manual" }, await who()).then(() => null); });
+  return run(async () => { await requireAccess(); const by = await who(); const row = await addPurchaseAllocation({ ...input, source: "manual" }, by); await paAudit(by, null, row); return null; });
 }
 export async function updatePurchaseAllocationAction(id: string, input: { qty: number; remarks?: string | null }) {
   const denied = await loginRequired(); if (denied) return denied;
-  return run(async () => { await requireAccess(); return updatePurchaseAllocation(id, input, await who()).then(() => null); });
+  return run(async () => { await requireAccess(); 
+    const by = await who();
+    const before = await stockPrisma.purchaseAllocation.findUnique({ where: { id } });
+    const row = await updatePurchaseAllocation(id, input, by);
+    if (before) await paAudit(by, before, { ...before, qty: row.qty, remarks: row.remarks });
+    return null;
+  });
 }
 export async function deletePurchaseAllocationAction(id: string) {
   const denied = await loginRequired(); if (denied) return denied;
-  return run(async () => { await requireAccess(); return deletePurchaseAllocation(id, await who()); });
+  return run(async () => { await requireAccess(); 
+    const by = await who();
+    const before = await stockPrisma.purchaseAllocation.findUnique({ where: { id } });
+    await deletePurchaseAllocation(id, by);
+    if (before) await paAudit(by, before, null);
+  });
 }
 // The two purchase tables hold lot / invoice / B-L / ETA: internal screen only, read behind requireAccess like Ready to Bill.
 export async function loadPurchaseViewPage(view: PurchaseViewKey, query: TableQuery) {
