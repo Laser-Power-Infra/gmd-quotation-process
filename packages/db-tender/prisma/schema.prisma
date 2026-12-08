@@ -1463,3 +1463,150 @@ model CallMessageLog {
   @@index([day])
   @@index([person, day])
 }
+
+// Utility approvals (@gmd/utility-approvals). Day columns are yyyy-mm-dd text (IST). utilityCode is plain text:
+// follow-ups also carry "ALL", "BIS" and similar. Validity status, days to expiry and renewal-due-by are
+// computed from validTill, never stored.
+model UtilityApproval {
+  id                String   @id @default(cuid())
+  sl                Int      @unique
+  utilityCode       String
+  utilityName       String
+  state             String?
+  approvalType      String?
+  scope             String?
+  firstApproval     String?
+  validTill         String?
+  applicationMode   String?
+  portalContact     String?
+  applicationStatus String   @default("Not started") // Not started | Applied - awaiting | Under review | Approved | Rejected
+  applicationNote   String?
+  applicationDate   String?
+  applicationRefNo  String?
+  feePaid           Float?
+  nextAction        String?
+  remarks           String?
+  letterLinks       String?
+  schemeProjects    String?
+  portalsVisible    String?
+  portalCheck       String?
+  renewalOnline     String? // Yes | No | Unverified
+  renewalRoute      String?
+  agentCanDo        String?
+  pujaIntervention  String?
+  pujaAction        String?
+  followUpOwner     String?
+  nextFollowUpDate  String?
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([utilityCode])
+  @@index([validTill])
+}
+
+// Scheme / project approvals. contractNo = ContractReview contract no (trimmed, upper-cased), drawingNo = ContractDrawing.drawingNo;
+// both optional and checked on save.
+model UtilityProjectApproval {
+  id           String   @id @default(cuid())
+  sl           Int      @unique
+  utilityCode  String?
+  utilityName  String?
+  state        String?
+  scheme       String
+  contractor   String?
+  poRef        String?
+  whatApproved String?
+  approvedOn   String?
+  approvedBy   String?
+  copyLink     String?
+  source       String?
+  status       String?
+  nextAction   String?
+  contractNo   String?
+  drawingNo    String?
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([utilityCode])
+  @@index([contractNo])
+}
+
+// Follow-up tracker. status: Open | Waiting on Puja | Done.
+model UtilityFollowUp {
+  id           String   @id @default(cuid())
+  ref          String   @unique
+  dateRaised   String?
+  utilityCode  String?
+  item         String?
+  action       String
+  who          String?
+  mode         String?
+  dueDate      String?
+  status       String   @default("Open")
+  lastUpdate   String?
+  nextFollowUp String?
+  remarks      String?
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status])
+  @@index([utilityCode])
+}
+
+// Append-only history of UtilityFollowUp saves (one snapshot per save). No FK, same as LedgerFollowUpLog.
+model UtilityFollowUpLog {
+  id           String   @id @default(cuid())
+  followUpId   String
+  ref          String
+  utilityCode  String?
+  status       String
+  lastUpdate   String?
+  nextFollowUp String?
+  remarks      String?
+  by           String
+  at           DateTime @default(now())
+
+  @@index([followUpId, at])
+  @@index([utilityCode, at])
+}
+
+// Puja Action List. status: Open | Done.
+model UtilityPujaAction {
+  id        String   @id @default(cuid())
+  no        Int      @unique
+  what      String
+  why       String?
+  dueBy     String?
+  reply     String?
+  status    String   @default("Open")
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Every reminder the daily job built. channel: WHATSAPP | MAIL.
+// status: SENT | FAILED | DRY_RUN | SELF_SKIPPED
+model UtilityMessageLog {
+  id      String   @id @default(cuid())
+  at      DateTime @default(now())
+  day     String
+  person  String
+  channel String
+  to      String
+  status  String
+  error   String?
+  body    String
+
+  @@index([day, person])
+}
+
+// Settings, one row per key: live, sender, lettersFolderUrl, phone:<Name>, email:<Name>.
+model UtilitySetting {
+  key       String   @id
+  value     String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}

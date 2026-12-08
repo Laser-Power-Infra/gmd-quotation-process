@@ -33,6 +33,7 @@ export const SYNC_JOBS = [
   "service-orders",
   "supply-history",
   "sync-health",
+  "utility-approvals",
   "website-prices",
 ] as const;
 

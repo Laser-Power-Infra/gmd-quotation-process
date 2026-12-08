@@ -16,6 +16,7 @@
 @import "@gmd/sales-register/styles.css";
 @import "@gmd/inspection-reports/styles.css";
 @import "@gmd/drawings/styles.css";
+@import "@gmd/utility-approvals/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 
