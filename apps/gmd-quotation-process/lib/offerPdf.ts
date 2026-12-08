@@ -70,7 +70,8 @@ export async function assembleOfferData(
       }
 
       // Build base items with itemType/operationType/rmType kept for image lookup (not exposed directly in template except via rowspan grouping)
-      const rawItems = dbEnquiry.items || [];
+      // An item with no quantity (null or 0) is left out of the offer altogether.
+      const rawItems = (dbEnquiry.items || []).filter((item: any) => Number(item.quantity) > 0);
       const baseItems = rawItems.map((item: any) => {
         const mergedName = getItemNameMerge(item) || item.itemNameMerge || "";
         // No merged name at all -> the row is not a product we can quote. This covers both a

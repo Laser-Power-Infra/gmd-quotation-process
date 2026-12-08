@@ -6,6 +6,7 @@
  * The sheet carries no docket no. for GMD rows, so the docket is read from the
  * offer PDFs travelling in the same mail ("…_GMD_2026_27_340.pdf" -> docket
  * GMD/2026-27/340), first within the same mail, then within the same subject.
+ * A mail the app already linked to a docket (follow-up sync) counts the same way.
  * A row whose mail/subject points at no docket, or at several, is reported
  * and left alone.
  *
@@ -27,6 +28,8 @@ export const docketFromFileName = (name: string): string | null => {
   return m ? `GMD/${m[1]}-${m[2]}/${m[3]}` : null;
 };
 export const driveId = (url: string): string | null => /\/d\/([a-zA-Z0-9_-]+)/.exec(url)?.[1] ?? null;
+// ".../#all/1a20db1d0eaaed6c" -> "1a20db1d0eaaed6c"
+export const mailId = (link: string): string => link.split("/").pop() ?? "";
 // "X (1).pdf" is a re-download of "X.pdf": treat them as one file.
 const fileKey = (n: string) => n.trim().toLowerCase().replace(/ \(\d+\)(?=\.\w+$)/, "");
 const subjectKey = (s: string) => s.replace(/^((re|fwd?):\s*)+/i, "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -42,6 +45,17 @@ async function main() {
   const note = (m: Map<string, Set<string>>, k: string, d: string) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(d);
   for (const r of rows) {
     const d = docketFromFileName(r[4]);
+    if (!d) continue;
+    note(byMail, r[12], d);
+    note(bySubject, subjectKey(r[6]), d);
+  }
+
+  // The app's own mail -> docket links (follow-up sync, auto-created dockets): a mail with no offer PDF still finds its docket.
+  const linked = new Map<string, string>();
+  for (const t of await prisma.docketQuotationThread.findMany({ where: { docketNo: { startsWith: "GMD/" } }, select: { threadId: true, docketNo: true } })) linked.set(t.threadId, t.docketNo!);
+  for (const e of await prisma.enquiry.findMany({ where: { sourceThreadId: { not: null } }, select: { sourceThreadId: true, docketNumber: true } })) linked.set(e.sourceThreadId!, e.docketNumber);
+  for (const r of rows) {
+    const d = linked.get(mailId(r[12]));
     if (!d) continue;
     note(byMail, r[12], d);
     note(bySubject, subjectKey(r[6]), d);
@@ -108,7 +122,8 @@ async function main() {
 // Self-check of the two parsers, then run.
 if (docketFromFileName("ODISHA_KALPATARU_PROJECTS_INTERNATIONAL_LIMITED_GMD_2026_27_340.pdf") !== "GMD/2026-27/340" ||
     docketFromFileName("PRICE FORMAT,ARV.pdf") !== null ||
-    driveId("https://drive.google.com/file/d/1LBy8iSOBQa_t2/view?usp=drivesdk") !== "1LBy8iSOBQa_t2") {
+    driveId("https://drive.google.com/file/d/1LBy8iSOBQa_t2/view?usp=drivesdk") !== "1LBy8iSOBQa_t2" ||
+    mailId("https://mail.google.com/mail/u/0/#all/1a20db1d0eaaed6c") !== "1a20db1d0eaaed6c") {
   throw new Error("parser self-check failed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

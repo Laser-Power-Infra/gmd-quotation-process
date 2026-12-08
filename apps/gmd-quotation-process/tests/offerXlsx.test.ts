@@ -132,3 +132,11 @@ test('Excel is an internal copy: same refusal, but no freeze and no Drive link',
   assert.equal((action.match(/^export async function /gm) ?? []).length, 1)
   assert.match(action, /await requireAccess\(\);[\s\S]*await loginRequired\(\)[\s\S]*buildOfferPdf\(rowData, enquiryId, \{ format/)
 })
+
+test('an item with no quantity (null, 0, "0") is left out of the offer; serial numbers stay contiguous', async () => {
+  const { assembleOfferData } = await import('../lib/offerPdf')
+  const item = (id: string, quantity: unknown) => ({ id, itemName: id, itemNameMerge: id, quantity, quotedRate: '10' })
+  const enquiry = { items: [item('a', 2), item('b', null), item('c', 0), item('d', '0'), item('e', '3')] }
+  const out = await assembleOfferData({} as never, enquiry as never, { withImages: false })
+  assert.deepEqual(out.items.map((i: any) => [i.itemName, i.slNo, i.quantity]), [['a', 1, 2], ['e', 2, 3]])
+})
