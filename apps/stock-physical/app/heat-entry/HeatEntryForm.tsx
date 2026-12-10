@@ -17,8 +17,8 @@ import { addHeats, cancelHeat, done, findByCode, queue, saveDims } from "./actio
 //   paste heat nos -> Generate serial no -> one row per serial
 //   -> per row: type flange dims, pick the sheet, Upload (saves dims too)
 //   -> Done (every sheet uploaded) -> next code.
-// Dims stay editable (Save per row) at any time; the ERP code filter reopens
-// any code, done or not, for that.
+// Find ERP code opens any code, in the queue or not, done or not: heat nos,
+// dims and sheets all work there too.
 
 const LABEL = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 const DIM_LABEL = Object.fromEntries(DIMENSION_FIELDS) as Record<string, string>;
@@ -112,6 +112,7 @@ export function HeatEntryForm() {
     setBusy(null);
     if (!r.success) return toast.error(r.error);
     setItems((list) => list!.filter((i) => i.id !== item.id));
+    setFiltered(null);
     setHeatText("");
   };
 
@@ -179,8 +180,7 @@ export function HeatEntryForm() {
             </div>
           </section>
 
-          {!filtered && (
-            <section className="flex items-end gap-3">
+          <section className="flex items-end gap-3">
               <div className="flex max-w-xl flex-1 flex-col gap-1.5">
                 <Label htmlFor="heats" className={LABEL}>
                   Heat nos (one per line)
@@ -201,7 +201,6 @@ export function HeatEntryForm() {
                 Generate serial no
               </Button>
             </section>
-          )}
 
           {item.entries.length === 0 ? (
             filtered && <p className="text-sm text-muted-foreground">No serials on this code yet.</p>
@@ -280,11 +279,12 @@ export function HeatEntryForm() {
             </Table>
           )}
 
-          {!filtered && (
-            <div className="flex gap-2">
+          <div className="flex gap-2">
+            {!filtered && (
               <Button type="button" variant="outline" disabled={busy !== null} onClick={skip}>
                 Skip
               </Button>
+            )}
               <Button
                 type="button"
                 variant="secondary"
@@ -297,7 +297,6 @@ export function HeatEntryForm() {
                 Done with this code
               </Button>
             </div>
-          )}
         </>
       )}
     </main>
