@@ -152,3 +152,25 @@ test('only items with a quotation or a BOM record are checked (a pattern with ne
   const quoted = plan([q({ code: 'BFV000900', rate: 50000 })], rms, { bom: [] })
   assert.deepEqual(quoted.rows.map((r) => [r.code, r.status]), [['BFV000900', 'CHANGE']])
 })
+
+test('reviewed prices: parsed from the review CSV; a reviewed cost wins, REJECT refuses the quote, notes become flags', async () => {
+  const { parseReviewCsv } = await import('../lib/productCost/review.js')
+  const csv = [
+    '"RM code","Item","Category","App status","App proposed cost (INR)","My proposed cost (INR)","USD rate","Basis","Note / action"',
+    '"RGS010008","TV-BALL VALVE","Valve","Will change","5805.24","","","","REJECT app match: app used WCB gate valve rate for an SS ball valve."',
+    '"RSE100015","TV-SLUICE VALVE-200MM","Valve","Kept","13370.18","12981","129.54","China metal-seated rising DN200","Differs from app (13370.18)"',
+    '"RCC010031","ACTUATOR","Actuator","No rate","","70000","","AUMA SA30 offer","NEW – app could not match this item"',
+    '"RAB010001","BOLTS","Fasteners","No rate","","","","","Bought locally – last PO rate from ERP"',
+  ].join('\r\n')
+  const { rows, errors } = parseReviewCsv(csv)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(rows.map((r) => [r.code, r.cost, r.usd, r.reject]), [['RGS010008', null, null, true], ['RSE100015', 12981, 129.54, false], ['RCC010031', 70000, null, false], ['RAB010001', null, null, false]])
+  assert.match(parseReviewCsv('"Code","Cost"\n"bad","1"').errors[0], /not an RM code/)
+
+  const rms = [rm('RGS010008', 'TV-BALL VALVE'), rm('RSE100015', 'SLUICE', null), rm('RCC010031', 'ACTUATOR'), rm('RAB010001', 'BOLTS')]
+  const p = planProductCost({ quotes: [q({ code: 'RGS010008', rate: 5805.24 }), q({ code: 'RSE100015', rate: 13370.18, row: 3 })], rms, usage: new Map(), settings: S(), pricer: noAct, bomCodes: new Set(), reviewed: new Map(rows.map((r) => [r.code, r])) })
+  assert.equal(row(p, 'RGS010008')!.status, 'NO_RATE'); assert.match(row(p, 'RGS010008')!.flags[0], /REJECT/)
+  assert.equal(row(p, 'RSE100015')!.newCost, 12981); assert.equal(row(p, 'RSE100015')!.newUsd, 129.54); assert.match(row(p, 'RSE100015')!.flags.join(' '), /differs from the app/)
+  assert.equal(row(p, 'RCC010031')!.newCost, 70000); assert.equal(row(p, 'RCC010031')!.status, 'CHANGE')
+  assert.equal(row(p, 'RAB010001')!.status, 'NO_RATE'); assert.match(row(p, 'RAB010001')!.flags.join(' '), /Bought locally/)
+})

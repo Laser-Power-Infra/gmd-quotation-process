@@ -1,7 +1,7 @@
 "use server";
 import { loginRequired, requireAccess } from "@/lib/access";
 import { masterUser } from "@/lib/masterUser";
-import { applyRun, getRun, latestDryRun, loadSettings, runDry, saveSettings, SETTING_DEFS, type ApplyResult } from "@/lib/productCost/run";
+import { applyRun, getRun, latestDryRun, loadSettings, reviewStatus, runDry, saveReviewPrices, saveSettings, SETTING_DEFS, type ApplyResult } from "@/lib/productCost/run";
 import { keptWithRate, type Issue, type PlanRow } from "@/lib/productCost/engine";
 import { prisma } from "@/lib/prisma";
 
@@ -84,4 +84,15 @@ export async function updateSettings(values: Record<string, string>): Promise<Re
   const denied = await loginRequired();
   if (denied) return denied;
   return guarded(async () => { await requireAccess(); return saveSettings(values, await masterUser()); });
+}
+
+export async function getReviewStatus(): Promise<Result<Awaited<ReturnType<typeof reviewStatus>>>> {
+  return guarded(async () => { await requireAccess(); return reviewStatus(); });
+}
+
+/** Replaces the reviewed price list with this CSV. Used from the next dry run on. */
+export async function uploadReviewPrices(text: string, fileName: string): Promise<Result<{ loaded: number; withCost: number; rejects: number; errors: string[] }>> {
+  const denied = await loginRequired();
+  if (denied) return denied;
+  return guarded(async () => { await requireAccess(); return saveReviewPrices(text, fileName.slice(0, 200), await masterUser()); });
 }

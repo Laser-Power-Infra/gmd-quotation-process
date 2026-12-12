@@ -9,6 +9,7 @@
 | Rule | How |
 |---|---|
 | Checked | Only items with a quotation (a CONSOLIDATED_VALVES / Tina row for them) or a BOM record (component of an FG BOM, or an FG item with a BOM). Others – e.g. a pattern with neither – are not listed ("Not checked" count). |
+| Reviewed prices | "Upload reviewed prices" (CSV: RM code, My proposed cost (INR), USD rate, Basis, Note / action – e.g. GMD_Product_Cost_review_12Dec2026.csv) replaces the list (`ProductCostReviewPrice`, audited). A reviewed cost wins over quotes and the TPAV / actuated rules and is never scaled by the size check; a note with REJECT refuses the app's quote; any other note shows as a flag. |
 | Rate source | CONSOLIDATED_VALVES (GMD CLIENTS WISE) and Tina's rate list. A row with an RM code (col U) prices that code; a row without one is matched on **type, seat, PN, size, MOC, standard** – all six must agree. IS 1538 and IS 9523 are never mixed. One RM item = its code is written back to col U on Apply; several = listed, never guessed. |
 | Which quote | Latest dated quote wins. A supplier quoting higher than its own earlier quote is flagged and the earlier lower rate kept. |
 | Conversion | USD × RBI rate × `USD_MARKUP` (1.0825). New Global less `NEW_GLOBAL_DISCOUNT_PCT` (15 %). Suppliers in `EXCLUDED_SUPPLIERS` (Pappu, job workers) are never used. |
@@ -41,5 +42,5 @@ USD rate: a typed RBI rate (`USD_INR_RBI` + date) is used for `USD_RBI_MAX_AGE_D
 
 ## Deploy
 
-Migration `packages/db-quotation/prisma/migrations/20261212100000_product_cost_update` (two new tables, additive). Copy
+Migrations `20261212100000_product_cost_update` (two tables) and `20261212110000_product_cost_review_prices` (one table), additive. Copy
 `schedular_function/infra/product-cost-sync.sh` and `product-cost.conf` to the infra repo for the nightly run.

@@ -15,6 +15,7 @@ import { parseAnyDate } from "./sources";
 import type { Attrs } from "./attrs";
 import { type ActuatorPricer, type Issue, keptWithRate, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
 import { parseSource } from "./sources";
+import { parseReviewCsv, type ReviewPrice } from "./review";
 import { colLetter, flag, num, SETTING_DEFS, type Settings, validateSetting, withDefaults } from "./settings";
 
 const GMD_CLIENTS_WISE = "1sf-uCfCSAUovNAWJSiSyojTPFvUSzmp23keF0ymkjIE"; // same default as scripts/sync-valve-cost-from-sheet.ts
@@ -76,6 +77,39 @@ async function loadRms(): Promise<RmIn[]> {
     select: { erpItemCode: true, itemNameAuto: true, itemNameDerived: true, l2ValveType: true, l3Dia: true, l4Component: true, l5Material: true, l6Std: true, l7Dimension: true, cost: true, usdRateOption: true },
   });
   return rows.map((r) => ({ ...r, code: r.erpItemCode!, cost: dec(r.cost) && dec(r.cost)! > 0 ? dec(r.cost) : null, usd: usdOf(r.usdRateOption) }));
+}
+
+// ------------------------------------------------------------------ reviewed prices
+
+async function loadReviewed(): Promise<Map<string, ReviewPrice>> {
+  const rows = await prisma.productCostReviewPrice.findMany();
+  return new Map(rows.map((r) => [r.code, { code: r.code, cost: r.cost, usd: r.usd, basis: r.basis, note: r.note, reject: r.reject }]));
+}
+
+export async function reviewStatus() {
+  const [count, withCost, last] = await Promise.all([
+    prisma.productCostReviewPrice.count(), prisma.productCostReviewPrice.count({ where: { cost: { not: null } } }),
+    prisma.productCostReviewPrice.findFirst({ orderBy: { uploadedAt: "desc" }, select: { fileName: true, uploadedAt: true, uploadedBy: true } }),
+  ]);
+  return { count, withCost, fileName: last?.fileName ?? null, uploadedAt: last?.uploadedAt.toISOString() ?? null, uploadedBy: last?.uploadedBy ?? null };
+}
+
+/** Replaces the whole reviewed list with this file (refused as a whole on any bad line). Each code's change is in MasterAuditLog. */
+export async function saveReviewPrices(text: string, fileName: string, by: string): Promise<{ loaded: number; withCost: number; rejects: number; errors: string[] }> {
+  const { rows, errors } = parseReviewCsv(text);
+  if (errors.length) return { loaded: 0, withCost: 0, rejects: 0, errors: errors.slice(0, 30) };
+  if (!rows.length) return { loaded: 0, withCost: 0, rejects: 0, errors: ["No rows with an RM code."] };
+  const old = new Map((await prisma.productCostReviewPrice.findMany()).map((r) => [r.code, r]));
+  const fmt = (c: number | null, rj: boolean) => (rj ? "REJECT" : c == null ? "note only" : String(c));
+  const audits = rows.filter((r) => { const o = old.get(r.code); return !o || o.cost !== r.cost || o.reject !== r.reject; })
+    .map((r) => ({ master: "PRODUCT_COST_REVIEW", recordKey: r.code, action: "UPLOAD", field: "cost", oldValue: old.has(r.code) ? fmt(old.get(r.code)!.cost, old.get(r.code)!.reject) : null, newValue: fmt(r.cost, r.reject), by }));
+  const removed = [...old.keys()].filter((c) => !rows.some((r) => r.code === c)).map((c) => ({ master: "PRODUCT_COST_REVIEW", recordKey: c, action: "REMOVED_BY_UPLOAD", field: "cost", oldValue: fmt(old.get(c)!.cost, old.get(c)!.reject), newValue: null, by }));
+  await prisma.$transaction([
+    prisma.productCostReviewPrice.deleteMany(),
+    prisma.productCostReviewPrice.createMany({ data: rows.map((r) => ({ ...r, fileName, uploadedBy: by })) }),
+    prisma.masterAuditLog.createMany({ data: [...audits, ...removed] }),
+  ]);
+  return { loaded: rows.length, withCost: rows.filter((r) => r.cost != null).length, rejects: rows.filter((r) => r.reject).length, errors: [] };
 }
 
 /** RM codes with a BOM record: a component of an FG BOM, or an FG item (FullItem) that has a BOM. */
@@ -165,8 +199,8 @@ export async function runDry(trigger: "MANUAL" | "NIGHTLY", by: string): Promise
     const stored0 = await loadSettings();
     const usd = await effectiveUsdRate(stored0);
     const s: Settings = { ...stored0, USD_INR_RBI: usd.rate == null ? "" : String(usd.rate) };
-    const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act, bomCodes] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s), loadBomCodes()]);
-    const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer, bomCodes });
+    const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act, bomCodes, reviewed] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s), loadBomCodes(), loadReviewed()]);
+    const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer, bomCodes, reviewed });
     const issues = [...srcIssues, ...(act.error ? [{ source: "ACTUATOR", row: 0, reason: act.error }] : []), ...plan.issues];
     const settingsNote = [
       usd.note,

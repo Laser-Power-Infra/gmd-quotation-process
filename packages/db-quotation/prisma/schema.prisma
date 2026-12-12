@@ -2146,3 +2146,17 @@ model ProductCostRun {
 
   @@index([startedAt])
 }
+
+/// Reviewed prices uploaded on /raw_material/product_cost (a CSV like GMD_Product_Cost_review_12Dec2026): a cost typed by
+/// a person wins over the sheet quotes; reject = the app's quote match for this code is refused. One upload replaces all.
+model ProductCostReviewPrice {
+  code       String   @id
+  cost       Float?
+  usd        Float?
+  basis      String?
+  note       String?
+  reject     Boolean  @default(false)
+  fileName   String
+  uploadedBy String
+  uploadedAt DateTime @default(now())
+}

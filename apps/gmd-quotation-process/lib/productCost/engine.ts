@@ -12,13 +12,17 @@
 //  Size order a smaller size never costs more than a bigger one of the same item: scaled down by DN ratio + flagged.
 //  Checked    only items with a quotation (a CONSOLIDATED_VALVES / Tina row for them) or a BOM record (component of
 //             an FG BOM, or an FG item with a BOM). Anything else (e.g. a pattern with neither) is not listed at all.
+//  Reviewed   a cost from the uploaded review CSV wins over quotes and rules (flagged when it differs); REJECT = the
+//             app's quote for that code is refused; a note without a cost shows as a flag. Never scaled by the size check.
 //  Scope      only blank costs and items on pending dockets (not sent, line not validated). Everything else is shown
 //             as "kept" and never written.
 import { latestOffer } from "../actuatorCost";
 import { type Attrs, isComponentRow, matchable, rmAttrs, sameItem, sizeGroupKey, type RmText } from "./attrs";
 import { bandAmount, flag, list, num, type Settings } from "./settings";
+import type { ReviewPrice } from "./review";
 
-export const VALID_RM_CODE = /^[A-Z]{3}[0-9]{6}$/;
+// Real codes: RGS010008, CW1010158, RO1010020 – a letter, two letters / digits, then six digits.
+export const VALID_RM_CODE = /^[A-Z][A-Z0-9]{2}[0-9]{6}$/;
 
 export interface RawQuote {
   source: "CV" | "TINA"; row: number; code: string | null; desc: string; attrs: Attrs | null;
@@ -39,7 +43,7 @@ export interface WriteBack { row: number; code: string; desc: string }
 export interface Issue { source: string; row: number; reason: string }
 export interface Plan {
   rows: PlanRow[]; writeBacks: WriteBack[]; issues: Issue[];
-  summary: { quotesRead: number; quotesUsed: number; excluded: number; notChecked: number; changes: number; kept: number; noRate: number; unchanged: number; writeBacks: number; flagged: number; issues: number };
+  summary: { quotesRead: number; quotesUsed: number; excluded: number; notChecked: number; reviewed: number; changes: number; kept: number; noRate: number; unchanged: number; writeBacks: number; flagged: number; issues: number };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,8 +84,10 @@ export function chooseQuote(qs: Priced[]): { q: Priced; flags: string[] } | null
 /** A Kept row that has a different new cost: may be applied on purpose (tick, "incl. kept", or SCOPE_ALL_ITEMS). */
 export const keptWithRate = (r: PlanRow) => r.status === "KEPT" && r.newCost != null && r.reason !== "same cost";
 
-export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer; bomCodes: Set<string> }): Plan {
+export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer; bomCodes: Set<string>; reviewed?: Map<string, ReviewPrice> }): Plan {
   const { quotes, rms, usage, settings: s, pricer, bomCodes } = input;
+  const reviewed = input.reviewed ?? new Map<string, ReviewPrice>();
+  const reviewNote = new Map<string, string>();
   const issues: Issue[] = [];
   const writeBacks: WriteBack[] = [];
   const allItems = flag(s, "SCOPE_ALL_ITEMS");
@@ -128,7 +134,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
 
   // 3. TPAV in CS = DI air valve x factor + CS sluice valve, same size (and PN when both say one).
   const tpavFactor = num(s, "TPAV_DI_AIR_FACTOR") ?? 1.5;
-  const checked = (code: string) => perCode.has(code) || bomCodes.has(code);
+  const checked = (code: string) => perCode.has(code) || bomCodes.has(code) || reviewed.has(code);
   const targets = whole.filter((r) => checked(r.code));
   for (const r of targets) {
     const a = attrs.get(r.code)!;
@@ -167,6 +173,20 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     next.set(r.code, { cost, usd: null, basis: `Actuated = ${parts.map((p) => `${p.label} ${inr(p.amount)}`).join(" + ")}`, flags: act.flags });
   }
 
+  // 4b. Reviewed prices (a person's figure) win over quotes and the TPAV / actuated rules.
+  for (const [code, rv] of reviewed) {
+    if (!byCode.has(code)) { issues.push({ source: "REVIEW", row: 0, reason: `${code} is not in the Raw Material master` }); continue; }
+    const prev = next.get(code);
+    const note = rv.note && !/^matches app/i.test(rv.note) ? [`Review: ${rv.note}`] : [];
+    if (rv.cost != null) {
+      const differs = prev && Number.isFinite(prev.cost) && Math.abs(prev.cost - rv.cost) >= 0.5 ? [`Reviewed ${inr(rv.cost)} differs from the app's ${inr(prev.cost)} (${prev.basis.slice(0, 60)})`] : [];
+      next.set(code, { cost: rv.cost, usd: rv.usd, basis: `Reviewed price${rv.basis ? `: ${rv.basis}` : ""}`, flags: [...differs, ...note] });
+    } else if (rv.reject) {
+      next.set(code, { cost: NaN, usd: null, basis: prev?.basis ? `refused: ${prev.basis}` : "", flags: [`Review: ${rv.note}`] });
+    } else if (rv.note) reviewNote.set(code, rv.note);
+  }
+  const reviewedCost = (code: string) => reviewed.get(code)?.cost != null;
+
   // 5. Size order within the same item (all but size): from the biggest down, a smaller one above the cheapest bigger one is scaled.
   if (flag(s, "SIZE_ORDER_CHECK")) {
     const groups = new Map<string, RmIn[]>();
@@ -183,12 +203,12 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
         if (floor && dn < floor.dn && c > floor.cost + 0.005) {
           const scaled = r2(floor.cost * dn / floor.dn);
           const msg = `Size order: DN${dn} ${inr(c)} is above DN${floor.dn} ${floor.code} ${inr(floor.cost)}`;
-          const mayWrite = inScopeOf(byCode.get(r.code)!);
+          const mayWrite = inScopeOf(byCode.get(r.code)!) && !reviewedCost(r.code);
           if (mayWrite) {
             next.set(r.code, { cost: scaled, usd: null, basis: `${n?.basis ?? "cost on file"} → scaled to DN${floor.dn} × ${dn}/${floor.dn}`, flags: [...(n?.flags ?? []), `${msg} – scaled down to ${inr(scaled)}`] });
             floor = { code: r.code, dn, cost: scaled };
           } else {
-            next.set(r.code, { cost: n?.cost ?? c, usd: n?.usd ?? null, basis: n?.basis ?? "cost on file", flags: [...(n?.flags ?? []), `${msg} – check (item not in scope, not changed)`] });
+            next.set(r.code, { cost: n?.cost ?? c, usd: n?.usd ?? null, basis: n?.basis ?? "cost on file", flags: [...(n?.flags ?? []), `${msg} – check (${reviewedCost(r.code) ? "reviewed price" : "item not in scope"}, not changed)`] });
           }
           continue;
         }
@@ -206,7 +226,8 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     const inScope = inScopeOf(r);
     if (!n) {
       // Only an item with a BOM record and no usable rate is worth listing; one with neither quotation nor BOM is not checked.
-      if (r.cost == null && bomCodes.has(r.code)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: "In a BOM", flags: [perCode.has(r.code) ? "Quotation rows found but none usable" : "In a BOM, but no quotation in CONSOLIDATED_VALVES / Tina's list"], status: "NO_RATE", reason: null });
+      const rn = reviewNote.get(r.code);
+      if (r.cost == null && (bomCodes.has(r.code) || rn)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: bomCodes.has(r.code) ? "In a BOM" : "", flags: [perCode.has(r.code) ? "Quotation rows found but none usable" : "No quotation in CONSOLIDATED_VALVES / Tina's list / reviewed prices", ...(rn ? [`Review: ${rn}`] : [])], status: "NO_RATE", reason: null });
       continue;
     }
     if (!Number.isFinite(n.cost)) { rows.push({ code: r.code, name, oldCost: r.cost, newCost: null, oldUsd: r.usd, newUsd: null, basis: n.basis, flags: n.flags, status: "NO_RATE", reason: null }); continue; }
@@ -215,7 +236,8 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     const status: RowStatus = same ? "KEPT" : inScope ? "CHANGE" : "KEPT";
     const reason = same ? "same cost" : inScope ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
     // An INR rate leaves the USD COST on file as it is: said, so nobody reads the old USD as today's.
-    const flags = status === "CHANGE" && n.usd == null && r.usd != null ? [...n.flags, `USD cost on file ($${r.usd}) kept – the new cost is not from a USD quote`] : n.flags;
+    const rn = reviewNote.get(r.code);
+    const flags = [...n.flags, ...(status === "CHANGE" && n.usd == null && r.usd != null ? [`USD cost on file (${r.usd}) kept – the new cost is not from a USD quote`] : []), ...(rn && !/^matches app/i.test(rn) ? [`Review: ${rn}`] : [])];
     rows.push({ code: r.code, name, oldCost: r.cost, newCost: n.cost, oldUsd: r.usd, newUsd: n.usd ?? (status === "CHANGE" ? r.usd : null), basis: n.basis, flags, status, reason });
   }
   rows.sort((a, b) => (a.status === b.status ? a.code.localeCompare(b.code) : a.status === "CHANGE" ? -1 : b.status === "CHANGE" ? 1 : a.status.localeCompare(b.status)));
@@ -224,7 +246,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
   return {
     rows, writeBacks: wb, issues,
     summary: {
-      quotesRead: quotes.length, quotesUsed: used, excluded, notChecked: rms.filter((r) => !perCode.has(r.code) && !bomCodes.has(r.code)).length,
+      quotesRead: quotes.length, quotesUsed: used, excluded, notChecked: rms.filter((r) => !checked(r.code)).length, reviewed: reviewed.size,
       changes: rows.filter((x) => x.status === "CHANGE").length, kept: rows.filter((x) => x.status === "KEPT").length,
       noRate: rows.filter((x) => x.status === "NO_RATE").length, unchanged, writeBacks: wb.length,
       flagged: rows.filter((x) => x.flags.length).length, issues: issues.length,

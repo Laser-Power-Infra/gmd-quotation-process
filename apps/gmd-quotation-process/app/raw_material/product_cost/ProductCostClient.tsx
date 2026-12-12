@@ -8,7 +8,7 @@ import type { DataColumn, TableSort } from "@gmd/ui/components/data-table/types"
 import type { ApplyResult } from "@/lib/productCost/run";
 import { keptWithRate, type PlanRow } from "@/lib/productCost/engine";
 import type { SettingDef } from "@/lib/productCost/settings";
-import { applyDryRun, getSettings, listRuns, loadRows, startDryRun, updateSettings, type RowFilter, type RowsPage, type RunHead } from "./actions";
+import { applyDryRun, getReviewStatus, getSettings, listRuns, loadRows, startDryRun, updateSettings, uploadReviewPrices, type RowFilter, type RowsPage, type RunHead } from "./actions";
 
 const money = (n: number | null) => (n == null ? "–" : `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 const when = (s: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "–");
@@ -36,6 +36,16 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
   const [applied, setApplied] = useState<ApplyResult | null>(null);
   const [tab, setTab] = useState<"run" | "settings" | "history">("run");
   const [busy, start] = useTransition();
+  const [review, setReview] = useState<{ count: number; withCost: number; fileName: string | null; uploadedAt: string | null; uploadedBy: string | null } | null>(null);
+  useEffect(() => { void getReviewStatus().then((r) => r.success && setReview(r.data)); }, []);
+
+  const uploadReview = (file: File) => start(async () => {
+    const r = await uploadReviewPrices(await file.text(), file.name);
+    if (!r.success) return setMsg({ kind: "err", text: r.error });
+    if (r.data.errors.length) return setMsg({ kind: "err", text: `File not loaded: ${r.data.errors.join(" · ")}` });
+    setMsg({ kind: "ok", text: `Reviewed prices loaded from ${file.name}: ${r.data.loaded} rows, ${r.data.withCost} with a cost, ${r.data.rejects} rejected. Run a dry run to use them.` });
+    const s = await getReviewStatus(); if (s.success) setReview(s.data);
+  });
 
   const refresh = useCallback(() => {
     start(async () => {
@@ -163,6 +173,11 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
                 Apply {picked.size} ticked
               </Button>
               {picked.size > 0 && <button className="text-xs underline text-muted-foreground" onClick={() => setPicked(new Set())}>clear ticks</button>}
+              <label className={`ml-auto inline-flex h-8 cursor-pointer items-center rounded-md border border-border px-3 text-xs ${busy ? "pointer-events-none opacity-50" : ""}`} title="CSV with RM code, My proposed cost (INR), USD rate, Basis, Note / action. Replaces the previous list.">
+                Upload reviewed prices
+                <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadReview(f); }} />
+              </label>
+              <span className="text-xs text-muted-foreground">{review?.count ? `Reviewed: ${review.withCost} prices / ${review.count} rows (${review.fileName}, ${when(review.uploadedAt)})` : "No reviewed prices"}</span>
               {head && (
                 <span className="text-muted-foreground">
                   {head.trigger === "NIGHTLY" ? "Nightly" : "Manual"} dry run {when(head.finishedAt)} by {head.by}
@@ -174,7 +189,7 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
 
             {s && (
               <div className="flex flex-wrap gap-1.5 text-xs">
-                {[["Quotes read", s.quotesRead], ["Quotes used", s.quotesUsed], ["Excluded suppliers", s.excluded], ["Same cost", s.unchanged], ["RM codes for col U", s.writeBacks], ["Sheet rows not used", s.issues], ["Not checked (no quotation / BOM)", s.notChecked]].map(([l, v]) => (
+                {[["Quotes read", s.quotesRead], ["Quotes used", s.quotesUsed], ["Excluded suppliers", s.excluded], ["Same cost", s.unchanged], ["RM codes for col U", s.writeBacks], ["Sheet rows not used", s.issues], ["Reviewed prices", s.reviewed], ["Not checked (no quotation / BOM)", s.notChecked]].map(([l, v]) => (
                   <span key={String(l)} className="rounded-md border border-border px-2 py-0.5">{l}: <b>{String(v ?? 0)}</b></span>
                 ))}
                 {Array.isArray(s.settingsNote) && <span className="rounded-md border border-border px-2 py-0.5 text-muted-foreground">{(s.settingsNote as string[]).join(" · ")}</span>}
