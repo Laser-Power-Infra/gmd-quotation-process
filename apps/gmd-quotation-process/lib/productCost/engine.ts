@@ -12,7 +12,8 @@
 //  Size order a smaller size never costs more than a bigger one of the same item: scaled down by DN ratio + flagged.
 //  Checked    only items with a quotation (a CONSOLIDATED_VALVES / Tina row for them) or a BOM record (component of
 //             an FG BOM, or an FG item with a BOM). Anything else (e.g. a pattern with neither) is not listed at all.
-//  Reviewed   a cost from the uploaded review CSV wins over quotes and rules (flagged when it differs); REJECT = the
+//  Reviewed   a cost from the reviewed price sheet wins over quotes and rules and is always "Will change", any scope
+//             (flagged when it differs from the app's); REJECT = the
 //             app's quote for that code is refused; a note without a cost shows as a flag. Never scaled by the size check.
 //  Scope      only blank costs and items on pending dockets (not sent, line not validated). Everything else is shown
 //             as "kept" and never written.
@@ -38,6 +39,8 @@ export type RowStatus = "CHANGE" | "KEPT" | "NO_RATE";
 export interface PlanRow {
   code: string; name: string; oldCost: number | null; newCost: number | null; oldUsd: number | null; newUsd: number | null;
   basis: string; flags: string[]; status: RowStatus; reason: string | null;
+  /** From the reviewed price sheet: always Will change, written by Apply whatever the docket scope. */
+  reviewed?: boolean;
 }
 export interface WriteBack { row: number; code: string; desc: string }
 export interface Issue { source: string; row: number; reason: string }
@@ -233,12 +236,13 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     if (!Number.isFinite(n.cost)) { rows.push({ code: r.code, name, oldCost: r.cost, newCost: null, oldUsd: r.usd, newUsd: null, basis: n.basis, flags: n.flags, status: "NO_RATE", reason: null }); continue; }
     const same = r.cost != null && Math.abs(r.cost - n.cost) < 0.5 && (n.usd == null || n.usd === r.usd);
     if (same && !n.flags.length) { unchanged++; continue; }
-    const status: RowStatus = same ? "KEPT" : inScope ? "CHANGE" : "KEPT";
-    const reason = same ? "same cost" : inScope ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
+    const rv = reviewedCost(r.code);
+    const status: RowStatus = same ? "KEPT" : inScope || rv ? "CHANGE" : "KEPT";
+    const reason = same ? "same cost" : inScope || rv ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
     // An INR rate leaves the USD COST on file as it is: said, so nobody reads the old USD as today's.
     const rn = reviewNote.get(r.code);
     const flags = [...n.flags, ...(status === "CHANGE" && n.usd == null && r.usd != null ? [`USD cost on file (${r.usd}) kept – the new cost is not from a USD quote`] : []), ...(rn && !/^matches app/i.test(rn) ? [`Review: ${rn}`] : [])];
-    rows.push({ code: r.code, name, oldCost: r.cost, newCost: n.cost, oldUsd: r.usd, newUsd: n.usd ?? (status === "CHANGE" ? r.usd : null), basis: n.basis, flags, status, reason });
+    rows.push({ code: r.code, name, oldCost: r.cost, newCost: n.cost, oldUsd: r.usd, newUsd: n.usd ?? (status === "CHANGE" ? r.usd : null), basis: n.basis, flags, status, reason, ...(rv ? { reviewed: true } : {}) });
   }
   rows.sort((a, b) => (a.status === b.status ? a.code.localeCompare(b.code) : a.status === "CHANGE" ? -1 : b.status === "CHANGE" ? 1 : a.status.localeCompare(b.status)));
   // A col U write-back only for codes whose cost this run may set or that already match; never two codes into one row.

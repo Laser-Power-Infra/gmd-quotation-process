@@ -174,3 +174,22 @@ test('reviewed prices: parsed from the review CSV; a reviewed cost wins, REJECT 
   assert.equal(row(p, 'RCC010031')!.newCost, 70000); assert.equal(row(p, 'RCC010031')!.status, 'CHANGE')
   assert.equal(row(p, 'RAB010001')!.status, 'NO_RATE'); assert.match(row(p, 'RAB010001')!.flags.join(' '), /Bought locally/)
 })
+
+test('reviewed price sheet (PRODUCT_COST_12DEC layout): every reviewed cost is Will change, even out of scope; Status Check / notes are flags; #ERROR! ignored', async () => {
+  const { parseReviewValues } = await import('../lib/productCost/review.js')
+  const values = [
+    ['RM code', 'Item', 'Category', 'Proposed cost (INR)', 'USD rate', 'Basis', 'Status', 'Note (12-Dec-2026, USD x 92.5739 x 1.0825)'],
+    ['RGS010009', 'TV-SLUICE VALVE-80MM', 'Valve', '13397', '133.69', 'Tina WCB rising gate PN40 DN80', 'Matches app'],
+    ['RKE010002', 'KNIFE GATE VALVE 100MM CS', 'Valve', '12627', '126', 'Tina KGV DN100 DI', 'Check', 'DI rate used for CS KGV – confirm CS rate'],
+    ['RCC010050', 'ACTUATORS-SR10Z00F', 'Actuator', '57912', '', 'Rotork K150 offer', 'New', '#ERROR!'],
+  ]
+  const { rows, errors } = parseReviewValues(values)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(rows.map((r) => [r.code, r.cost, r.usd, r.note]), [['RGS010009', 13397, 133.69, null], ['RKE010002', 12627, 126, 'Check: DI rate used for CS KGV – confirm CS rate'], ['RCC010050', 57912, null, null]])
+  // All three have a cost on file and are on no pending docket: out of scope, still Will change.
+  const rms = [rm('RGS010009', 'TV-SLUICE VALVE-80MM', 13000), rm('RKE010002', 'KGV', 12000), rm('RCC010050', 'ACTUATOR', 57912)]
+  const p = planProductCost({ quotes: [], rms, usage: new Map(), settings: S(), pricer: noAct, bomCodes: new Set(), reviewed: new Map(rows.map((r) => [r.code, r])) })
+  assert.equal(row(p, 'RGS010009')!.status, 'CHANGE'); assert.equal(row(p, 'RGS010009')!.reviewed, true); assert.equal(row(p, 'RGS010009')!.newCost, 13397)
+  assert.equal(row(p, 'RKE010002')!.status, 'CHANGE'); assert.match(row(p, 'RKE010002')!.flags.join(' '), /Check: DI rate/)
+  assert.equal(row(p, 'RCC010050'), undefined) // same cost as on file: nothing to change
+})

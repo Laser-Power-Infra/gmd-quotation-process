@@ -1,6 +1,6 @@
-// Reviewed prices: a CSV a person filled in after a dry run (e.g. GMD_Product_Cost_review_12Dec2026.csv). Pure.
-// Columns found by header name: RM code (required), My proposed cost / Cost, USD rate, Basis, Note / action.
-// A note containing REJECT refuses the app's quote for that code; a note without a cost is shown as a flag.
+// Reviewed prices: the sheet tab a person filled in after a dry run (settings REVIEW_SPREADSHEET_ID / REVIEW_TAB, e.g.
+// PRODUCT_COST_12DEC). Pure. Columns found by header name: RM code (required), Proposed cost (INR), USD rate, Basis,
+// Status, Note. Status / note REJECT (no cost) refuses the app's quote; Status "Check" and notes are shown as flags.
 import { VALID_RM_CODE } from "./engine";
 
 export interface ReviewPrice { code: string; cost: number | null; usd: number | null; basis: string | null; note: string | null; reject: boolean }
@@ -21,25 +21,31 @@ export function parseCsv(text: string): string[][] {
 }
 
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z]/g, "");
-const HEADERS: Record<keyof Omit<ReviewPrice, "reject">, RegExp> = {
+const HEADERS: Record<string, RegExp> = {
   code: /^(rmcode|code|erpitemcode|itemcode)$/,
-  cost: /^(myproposedcostinr|myproposedcost|proposedcost|reviewedcost|costinr|cost)$/,
+  cost: /^(my)?(proposed|reviewed)?cost(inr)?$/,
   usd: /^(usdrate|usd|usdcost)$/,
   basis: /^basis$/,
-  note: /^(noteaction|note|remarks?|action)$/,
+  note: /^(note|remarks?|action)/,
+  status: /^status$/,
 };
 
 const amount = (s: string | undefined) => {
-  const v = (s ?? "").replace(/[₹$,\s]/g, "");
+  const v = (cellText(s) ?? "").replace(/[₹$,\s]/g, "");
   if (!v || v === "-") return null;
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : NaN;
 };
 
-export function parseReviewCsv(text: string): { rows: ReviewPrice[]; errors: string[] } {
-  const all = parseCsv(text);
+export const parseReviewCsv = (text: string) => parseReviewValues(parseCsv(text));
+
+/** A sheet error value (#ERROR!, #N/A, #REF! …) is no text. */
+const cellText = (v: string | undefined) => { const t = (v ?? "").trim(); return !t || /^#[A-Z/0!?]+[!?]?$/i.test(t) ? null : t; };
+
+/** Bad rows are skipped and listed in errors; the good ones are used. */
+export function parseReviewValues(all: string[][]): { rows: ReviewPrice[]; errors: string[] } {
   const errors: string[] = [];
-  if (!all.length) return { rows: [], errors: ["The file is empty."] };
+  if (!all.length) return { rows: [], errors: ["The tab is empty."] };
   const head = all[0].map(norm);
   const col = Object.fromEntries(Object.entries(HEADERS).map(([k, re]) => [k, head.findIndex((h) => re.test(h))])) as Record<string, number>;
   if (col.code < 0) return { rows: [], errors: ['No "RM code" column in the first row.'] };
@@ -57,9 +63,11 @@ export function parseReviewCsv(text: string): { rows: ReviewPrice[]; errors: str
     const usd = col.usd >= 0 ? amount(r[col.usd]) : null;
     if (Number.isNaN(cost)) return void errors.push(`line ${line}: ${code} cost "${r[col.cost]}" is not an amount`);
     if (Number.isNaN(usd)) return void errors.push(`line ${line}: ${code} USD "${r[col.usd]}" is not an amount`);
-    const note = col.note >= 0 ? (r[col.note] ?? "").trim() || null : null;
-    const basis = col.basis >= 0 ? (r[col.basis] ?? "").trim() || null : null;
-    rows.push({ code, cost, usd, basis, note, reject: !!note && /\bREJECT\b/i.test(note) && cost == null });
+    const status = col.status >= 0 ? cellText(r[col.status]) : null;
+    const text = col.note >= 0 ? cellText(r[col.note]) : null;
+    const note = status && /check|reject/i.test(status) ? (text ? `${status}: ${text}` : status) : text;
+    const basis = col.basis >= 0 ? cellText(r[col.basis]) : null;
+    rows.push({ code, cost, usd, basis, note, reject: cost == null && /\bREJECT\b/i.test(`${status ?? ""} ${text ?? ""}`) });
   });
   return { rows, errors };
 }

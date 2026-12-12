@@ -25,6 +25,8 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "TINA_COLUMNS", label: "Tina's rate list columns", def: "rate=, code=, date=, offerNo=, desc=, type=, seat=, pn=, size=, moc=, std=", kind: "columns", help: "Column letters, as for CONSOLIDATED_VALVES." },
   { key: "TINA_CURRENCY", label: "Tina's rate currency when not marked", def: "USD", kind: "text", help: "USD or INR, used when a rate has no $ / ₹ sign." },
   { key: "TINA_SUPPLIER", label: "Supplier name for Tina's list", def: "Tina", kind: "text", help: "Shown as the source supplier." },
+  { key: "REVIEW_SPREADSHEET_ID", label: "Reviewed price sheet – spreadsheet id", def: "1sf-uCfCSAUovNAWJSiSyojTPFvUSzmp23keF0ymkjIE", kind: "text", help: "Prices checked by a person (RM code, Proposed cost (INR), USD rate, Basis, Status, Note). They win over quotes and always go to Will change. Blank = not read." },
+  { key: "REVIEW_TAB", label: "Reviewed price sheet – tab", def: "PRODUCT_COST_12DEC", kind: "text", help: "Read on every run. Change to a new tab name when the next review is ready." },
   { key: "FLAG_MAIL_TO", label: "Nightly flag mail to", def: "puja.agarwal@laserpowerinfra.com", kind: "text", help: "Comma list. The nightly dry run mails its flags here." },
   { key: "NIGHTLY_MAIL", label: "Nightly flag mail (1 = on)", def: "1", kind: "flag", help: "0 = the nightly dry run is stored but not mailed." },
   { key: "DRY_RUN_MAX_AGE_HOURS", label: "Apply only a dry run younger than (hours)", def: "24", kind: "number", help: "An older dry run must be re-run before Apply." },
