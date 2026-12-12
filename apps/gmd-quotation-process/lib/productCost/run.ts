@@ -78,6 +78,15 @@ async function loadRms(): Promise<RmIn[]> {
   return rows.map((r) => ({ ...r, code: r.erpItemCode!, cost: dec(r.cost) && dec(r.cost)! > 0 ? dec(r.cost) : null, usd: usdOf(r.usdRateOption) }));
 }
 
+/** RM codes with a BOM record: a component of an FG BOM, or an FG item (FullItem) that has a BOM. */
+async function loadBomCodes(): Promise<Set<string>> {
+  const [comp, fg] = await Promise.all([
+    prisma.rawMaterial.findMany({ where: { erpItemCode: { not: null }, bomComponents: { some: {} } }, select: { erpItemCode: true } }),
+    prisma.fullItem.findMany({ where: { boms: { some: {} } }, select: { itemCode: true } }),
+  ]);
+  return new Set([...comp.map((r) => r.erpItemCode!), ...fg.map((f) => f.itemCode)].filter(Boolean).map((c) => String(c).trim().toUpperCase()));
+}
+
 /** RM codes on a pending docket (offer not sent, not frozen) line that is not validated. */
 async function loadUsage(): Promise<Map<string, Usage>> {
   const items = await prisma.enquiryItem.findMany({
@@ -156,8 +165,8 @@ export async function runDry(trigger: "MANUAL" | "NIGHTLY", by: string): Promise
     const stored0 = await loadSettings();
     const usd = await effectiveUsdRate(stored0);
     const s: Settings = { ...stored0, USD_INR_RBI: usd.rate == null ? "" : String(usd.rate) };
-    const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s)]);
-    const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer });
+    const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act, bomCodes] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s), loadBomCodes()]);
+    const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer, bomCodes });
     const issues = [...srcIssues, ...(act.error ? [{ source: "ACTUATOR", row: 0, reason: act.error }] : []), ...plan.issues];
     const settingsNote = [
       usd.note,

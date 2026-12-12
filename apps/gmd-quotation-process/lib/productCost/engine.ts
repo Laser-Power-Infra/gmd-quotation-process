@@ -10,6 +10,8 @@
 //             (new wiring diagram, never old stock) + Viral gearbox + adaptor / assembly estimate (ADAPTOR_ASSEMBLY_BANDS);
 //             gearbox for sluice only above SLUICE_GEARBOX_ABOVE_DN, BFV always (actuatorSelect).
 //  Size order a smaller size never costs more than a bigger one of the same item: scaled down by DN ratio + flagged.
+//  Checked    only items with a quotation (a CONSOLIDATED_VALVES / Tina row for them) or a BOM record (component of
+//             an FG BOM, or an FG item with a BOM). Anything else (e.g. a pattern with neither) is not listed at all.
 //  Scope      only blank costs and items on pending dockets (not sent, line not validated). Everything else is shown
 //             as "kept" and never written.
 import { latestOffer } from "../actuatorCost";
@@ -37,7 +39,7 @@ export interface WriteBack { row: number; code: string; desc: string }
 export interface Issue { source: string; row: number; reason: string }
 export interface Plan {
   rows: PlanRow[]; writeBacks: WriteBack[]; issues: Issue[];
-  summary: { quotesRead: number; quotesUsed: number; excluded: number; changes: number; kept: number; noRate: number; unchanged: number; writeBacks: number; flagged: number; issues: number };
+  summary: { quotesRead: number; quotesUsed: number; excluded: number; notChecked: number; changes: number; kept: number; noRate: number; unchanged: number; writeBacks: number; flagged: number; issues: number };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -78,8 +80,8 @@ export function chooseQuote(qs: Priced[]): { q: Priced; flags: string[] } | null
 /** A Kept row that has a different new cost: may be applied on purpose (tick, "incl. kept", or SCOPE_ALL_ITEMS). */
 export const keptWithRate = (r: PlanRow) => r.status === "KEPT" && r.newCost != null && r.reason !== "same cost";
 
-export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer }): Plan {
-  const { quotes, rms, usage, settings: s, pricer } = input;
+export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer; bomCodes: Set<string> }): Plan {
+  const { quotes, rms, usage, settings: s, pricer, bomCodes } = input;
   const issues: Issue[] = [];
   const writeBacks: WriteBack[] = [];
   const allItems = flag(s, "SCOPE_ALL_ITEMS");
@@ -126,7 +128,9 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
 
   // 3. TPAV in CS = DI air valve x factor + CS sluice valve, same size (and PN when both say one).
   const tpavFactor = num(s, "TPAV_DI_AIR_FACTOR") ?? 1.5;
-  for (const r of whole) {
+  const checked = (code: string) => perCode.has(code) || bomCodes.has(code);
+  const targets = whole.filter((r) => checked(r.code));
+  for (const r of targets) {
     const a = attrs.get(r.code)!;
     if (a.type !== "TPAV" || a.moc !== "CS" || a.actuated) continue;
     const pnOk = (b: Attrs) => !a.pn || !b.pn || a.pn === b.pn;
@@ -148,7 +152,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
 
   // 4. Actuated = bare valve (same item, not actuated) + actuator + Viral gearbox + adaptor / assembly estimate.
   const bands = s.ADAPTOR_ASSEMBLY_BANDS ?? "";
-  for (const r of whole) {
+  for (const r of targets) {
     const a = attrs.get(r.code)!;
     if (!a.actuated) continue;
     const bare = find((b) => !b.actuated && b.type === a.type && b.seat === a.seat && b.pn === a.pn && b.dn === a.dn && b.moc === a.moc && b.std === a.std)
@@ -166,7 +170,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
   // 5. Size order within the same item (all but size): from the biggest down, a smaller one above the cheapest bigger one is scaled.
   if (flag(s, "SIZE_ORDER_CHECK")) {
     const groups = new Map<string, RmIn[]>();
-    for (const r of whole) { const k = sizeGroupKey(attrs.get(r.code)!); (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
+    for (const r of targets) { const k = sizeGroupKey(attrs.get(r.code)!); (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
     for (const g of groups.values()) {
       if (g.length < 2) continue;
       g.sort((x, y) => attrs.get(y.code)!.dn! - attrs.get(x.code)!.dn!);
@@ -201,7 +205,8 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     const name = r.itemNameAuto || r.itemNameDerived || "";
     const inScope = inScopeOf(r);
     if (!n) {
-      if (r.cost == null && whole.includes(r)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: "", flags: ["No rate in CONSOLIDATED_VALVES / Tina's list"], status: "NO_RATE", reason: null });
+      // Only an item with a BOM record and no usable rate is worth listing; one with neither quotation nor BOM is not checked.
+      if (r.cost == null && bomCodes.has(r.code)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: "In a BOM", flags: [perCode.has(r.code) ? "Quotation rows found but none usable" : "In a BOM, but no quotation in CONSOLIDATED_VALVES / Tina's list"], status: "NO_RATE", reason: null });
       continue;
     }
     if (!Number.isFinite(n.cost)) { rows.push({ code: r.code, name, oldCost: r.cost, newCost: null, oldUsd: r.usd, newUsd: null, basis: n.basis, flags: n.flags, status: "NO_RATE", reason: null }); continue; }
@@ -219,7 +224,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
   return {
     rows, writeBacks: wb, issues,
     summary: {
-      quotesRead: quotes.length, quotesUsed: used, excluded,
+      quotesRead: quotes.length, quotesUsed: used, excluded, notChecked: rms.filter((r) => !perCode.has(r.code) && !bomCodes.has(r.code)).length,
       changes: rows.filter((x) => x.status === "CHANGE").length, kept: rows.filter((x) => x.status === "KEPT").length,
       noRate: rows.filter((x) => x.status === "NO_RATE").length, unchanged, writeBacks: wb.length,
       flagged: rows.filter((x) => x.flags.length).length, issues: issues.length,

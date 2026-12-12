@@ -174,7 +174,7 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
 
             {s && (
               <div className="flex flex-wrap gap-1.5 text-xs">
-                {[["Quotes read", s.quotesRead], ["Quotes used", s.quotesUsed], ["Excluded suppliers", s.excluded], ["Same cost", s.unchanged], ["RM codes for col U", s.writeBacks], ["Sheet rows not used", s.issues]].map(([l, v]) => (
+                {[["Quotes read", s.quotesRead], ["Quotes used", s.quotesUsed], ["Excluded suppliers", s.excluded], ["Same cost", s.unchanged], ["RM codes for col U", s.writeBacks], ["Sheet rows not used", s.issues], ["Not checked (no quotation / BOM)", s.notChecked]].map(([l, v]) => (
                   <span key={String(l)} className="rounded-md border border-border px-2 py-0.5">{l}: <b>{String(v ?? 0)}</b></span>
                 ))}
                 {Array.isArray(s.settingsNote) && <span className="rounded-md border border-border px-2 py-0.5 text-muted-foreground">{(s.settingsNote as string[]).join(" · ")}</span>}

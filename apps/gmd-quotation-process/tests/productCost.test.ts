@@ -10,8 +10,8 @@ const d = (s: string) => new Date(s)
 const q = (o: Partial<RawQuote> = {}): RawQuote => ({ source: 'CV', row: 2, code: 'RSV000100', desc: '', attrs: null, rate: 1000, currency: 'INR', supplier: 'ABC', offerNo: '', date: d('2026-10-01'), ...o })
 const rm = (code: string, name: string, cost: number | null = null, o: Partial<RmIn> = {}): RmIn => ({ code, itemNameAuto: name, cost, usd: null, ...o })
 const noAct: ActuatorPricer = () => ({ parts: [], pending: ['no actuator'], flags: [] })
-const plan = (quotes: RawQuote[], rms: RmIn[], o: { usage?: Map<string, Usage>; s?: Record<string, string>; pricer?: ActuatorPricer } = {}) =>
-  planProductCost({ quotes, rms, usage: o.usage ?? new Map(), settings: S(o.s), pricer: o.pricer ?? noAct })
+const plan = (quotes: RawQuote[], rms: RmIn[], o: { usage?: Map<string, Usage>; s?: Record<string, string>; pricer?: ActuatorPricer; bom?: string[] } = {}) =>
+  planProductCost({ quotes, rms, usage: o.usage ?? new Map(), settings: S(o.s), pricer: o.pricer ?? noAct, bomCodes: new Set(o.bom ?? rms.map((r) => r.code)) })
 const row = (p: ReturnType<typeof plan>, code: string) => p.rows.find((r) => r.code === code)
 
 // ---------------------------------------------------------------- settings
@@ -141,4 +141,14 @@ test('Kept items: listed with their new rate, and changed when SCOPE_ALL_ITEMS i
   assert.equal(row(all, 'RSV000200')!.status, 'CHANGE')
   const same = plan([q({ code: 'RSV000200', rate: 500 })], rms)
   assert.equal(row(same, 'RSV000200'), undefined) // same cost: not listed, nothing to apply
+})
+
+test('only items with a quotation or a BOM record are checked (a pattern with neither is not listed)', () => {
+  const rms = [rm('CW1010158', 'PATTERN-PATTERN-900MM-BUTTERFLY VALVE-DUCTILE IRON--PN-1.6'), rm('BFV000900', 'BUTTERFLY VALVE DI PN16 DN900')]
+  const none = plan([], rms, { bom: [] })
+  assert.equal(none.rows.length, 0); assert.equal(none.summary.notChecked, 2)
+  const bom = plan([], rms, { bom: ['BFV000900'] })
+  assert.deepEqual(bom.rows.map((r) => [r.code, r.status]), [['BFV000900', 'NO_RATE']])
+  const quoted = plan([q({ code: 'BFV000900', rate: 50000 })], rms, { bom: [] })
+  assert.deepEqual(quoted.rows.map((r) => [r.code, r.status]), [['BFV000900', 'CHANGE']])
 })

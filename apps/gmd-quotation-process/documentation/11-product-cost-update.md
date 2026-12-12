@@ -8,6 +8,7 @@
 
 | Rule | How |
 |---|---|
+| Checked | Only items with a quotation (a CONSOLIDATED_VALVES / Tina row for them) or a BOM record (component of an FG BOM, or an FG item with a BOM). Others – e.g. a pattern with neither – are not listed ("Not checked" count). |
 | Rate source | CONSOLIDATED_VALVES (GMD CLIENTS WISE) and Tina's rate list. A row with an RM code (col U) prices that code; a row without one is matched on **type, seat, PN, size, MOC, standard** – all six must agree. IS 1538 and IS 9523 are never mixed. One RM item = its code is written back to col U on Apply; several = listed, never guessed. |
 | Which quote | Latest dated quote wins. A supplier quoting higher than its own earlier quote is flagged and the earlier lower rate kept. |
 | Conversion | USD × RBI rate × `USD_MARKUP` (1.0825). New Global less `NEW_GLOBAL_DISCOUNT_PCT` (15 %). Suppliers in `EXCLUDED_SUPPLIERS` (Pappu, job workers) are never used. |
