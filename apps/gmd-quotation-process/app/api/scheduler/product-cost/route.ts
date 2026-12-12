@@ -1,5 +1,5 @@
 /**
- * Ofelia entry point for the nightly product cost dry run (reads the sheets, never writes; mails the flags).
+ * Ofelia entry point for the nightly product cost update (dry run, then automatic apply when AUTO_APPLY is on; mails the result).
  *
  * Deliberately thin: all logic lives in `@/schedular_function`. This file only
  * does the HTTP concerns — auth, status codes, and shaping the response.
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
     success: true,
     job: "product-cost",
     auth: "ok",
-    runs: ["dry-run (never writes)", "flag mail"],
+    runs: ["dry-run", "auto-apply (settings AUTO_APPLY)", "mail"],
     note: "POST to run the job.",
   });
 }

@@ -1708,8 +1708,8 @@ pnpm --filter gmd-quotation-process po:sync:apply       # writes
 
 ## `product-cost`
 
-Nightly product cost **dry run** (Puja 12-12-2026): `runScheduledProductCost()` → `runNightly()` in `lib/productCost/run.ts`.
+Nightly product cost **update** (Puja 12-12-2026): `runScheduledProductCost()` → `runNightly()` in `lib/productCost/run.ts`.
 Reads CONSOLIDATED_VALVES, Tina's rate list and the actuator master, stores old cost → new cost with flags as one
-`ProductCostRun` and mails the flags to settings `FLAG_MAIL_TO`. It never writes a cost or the sheet: Apply is a button on
-`/raw_material/product_cost`. Ofelia: `infra/product-cost.conf` (`0 0 21 * * *` = 02:30 IST), `infra/product-cost-sync.sh`.
+`ProductCostRun`, then (settings `AUTO_APPLY`, on by default) applies it exactly as the Apply button on
+`/raw_material/product_cost` would, and mails what changed + the flags to `FLAG_MAIL_TO`. Ofelia: `infra/product-cost.conf` (`0 0 21 * * *` = 02:30 IST), `infra/product-cost-sync.sh`.
 Rules and settings: `documentation/11-product-cost-update.md`.

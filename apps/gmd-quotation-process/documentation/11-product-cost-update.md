@@ -27,11 +27,13 @@
 
 ## Nightly
 
-`POST /api/scheduler/product-cost` (ofelia `product-cost.conf`, 02:30 IST): a dry run only, flags mailed to `FLAG_MAIL_TO` (SMTP env). Never applies.
+`POST /api/scheduler/product-cost` (ofelia `product-cost.conf`, 02:30 IST): dry run, then **applied automatically** (`AUTO_APPLY` = 1, the default; same scope and checks as the Apply button), result + flags mailed to `FLAG_MAIL_TO` (SMTP env). `AUTO_APPLY` = 0 turns it back into a dry run for Apply by hand.
+
+USD rate: a typed RBI rate (`USD_INR_RBI` + date) is used for `USD_RBI_MAX_AGE_DAYS` (3) days; otherwise each run takes the live USD/INR rate itself (`lib/gmd_lib/exchangeRate.ts`) and says so on the run – no daily typing needed.
 
 ## Before first use (settings)
 
-- `USD_INR_RBI` – USD quotes are not costed while blank.
+- `USD_INR_RBI` – optional: blank or older than 3 days = the live rate is used.
 - `CV_COLUMNS` – rate / supplier / offer / date / RM code are pre-set (H, P, Q, R, U). Fill `desc` (and `type` / `seat` / `pn` / `size` / `moc` / `std` where the sheet has them) so rows without an RM code can be matched.
 - `TINA_SPREADSHEET_ID`, `TINA_TAB`, `TINA_COLUMNS` – Tina's list is not read until set.
 - `ADAPTOR_ASSEMBLY_BANDS` – placeholders (₹2,500–5,000); replace with actual figures.

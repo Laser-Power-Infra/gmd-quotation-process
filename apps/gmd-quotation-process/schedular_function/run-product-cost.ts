@@ -1,10 +1,10 @@
 /**
- * Scheduled job — nightly product cost DRY RUN (Puja 12-12-2026).
+ * Scheduled job — nightly product cost update (Puja 12-12-2026): dry run, then automatic apply (settings AUTO_APPLY, on by default).
  *
  * `runNightly()` (`lib/productCost/run.ts`): reads CONSOLIDATED_VALVES, Tina's rate list and the actuator master,
  * works out old cost -> new cost with flags for the Raw Material master, stores the run (ProductCostRun) and mails
- * the flags to settings FLAG_MAIL_TO. It NEVER writes a cost or the sheet: Apply is a button on
- * /raw_material/product_cost, run by a person on a dry run younger than DRY_RUN_MAX_AGE_HOURS.
+ * what changed + the flags to settings FLAG_MAIL_TO. With AUTO_APPLY on it then runs the same Apply as the button
+ * (same scope: blank costs and pending-docket items only; stale rows skipped); AUTO_APPLY 0 = dry run only.
  *
  * Run by ofelia daily at 02:30 IST (21:00 UTC).
  */
@@ -27,7 +27,7 @@ export async function runScheduledProductCost(): Promise<ScheduledProductCostRes
     console.log(`\n########## [SCHEDULER] ${job} start ${startedAt} ##########`);
     const dryRun = await runNightly();
     const elapsedMs = Date.now() - startedAtMs;
-    console.log(`[scheduler] ${job} finished in ${elapsedMs}ms — run=${dryRun.runId} changes=${dryRun.summary.changes} flagged=${dryRun.summary.flagged} mailed=${dryRun.mailed}${dryRun.mailError ? ` (${dryRun.mailError})` : ""}`);
+    console.log(`[scheduler] ${job} finished in ${elapsedMs}ms — run=${dryRun.runId} changes=${dryRun.summary.changes} applied=${dryRun.applied?.written ?? 0}${dryRun.applyError ? ` (apply failed: ${dryRun.applyError})` : ""} flagged=${dryRun.summary.flagged} mailed=${dryRun.mailed}${dryRun.mailError ? ` (${dryRun.mailError})` : ""}`);
     await recordJobRun(job, dryRun.summary.quotesRead);
     return { success: true, job, startedAt, elapsedMs, steps: { dryRun } };
   } finally {

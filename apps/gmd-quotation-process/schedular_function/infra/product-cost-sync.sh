@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage: product-cost-sync.sh  -- POSTs to $GMD_APP_SERVER/api/scheduler/product-cost
 # Nightly product cost DRY RUN: CONSOLIDATED_VALVES + Tina's rate list -> old cost -> new cost with flags,
-# stored as a ProductCostRun and the flags mailed. Never writes a cost or the sheet (Apply is a button).
+# stored as a ProductCostRun, then applied automatically when settings AUTO_APPLY = 1 (default); result mailed.
 #
 # Env (set in the ofelia container, not committed):
 #   GMD_APP_SERVER      base URL of this app, e.g. http://gmd-quotation-process:4570

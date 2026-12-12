@@ -4,8 +4,10 @@
 export interface SettingDef { key: string; label: string; def: string; kind: "number" | "text" | "bands" | "columns" | "flag"; help: string }
 
 export const SETTING_DEFS: SettingDef[] = [
-  { key: "USD_INR_RBI", label: "USD / INR – RBI reference rate", def: "", kind: "number", help: "RBI reference rate of the day. Blank = USD quotes are not costed (flagged)." },
-  { key: "USD_INR_RBI_DATE", label: "RBI rate date", def: "", kind: "text", help: "Date of the RBI rate above (dd-mm-yyyy), shown on every run." },
+  { key: "AUTO_APPLY", label: "Apply automatically every night (1 = on)", def: "1", kind: "flag", help: "1 = the nightly run writes its changes itself (same rules and scope as the Apply button) and mails what it changed. 0 = dry run only, Apply by hand." },
+  { key: "USD_INR_RBI", label: "USD / INR – RBI reference rate (optional)", def: "", kind: "number", help: "Typed RBI reference rate. Used while its date is within the days below; otherwise each run takes the live USD/INR rate itself (flagged as live, not RBI)." },
+  { key: "USD_INR_RBI_DATE", label: "RBI rate date", def: "", kind: "text", help: "Date of the typed RBI rate (dd-mm-yyyy)." },
+  { key: "USD_RBI_MAX_AGE_DAYS", label: "Typed RBI rate valid for (days)", def: "3", kind: "number", help: "After this the live rate is used, so nothing waits for a typed rate." },
   { key: "USD_MARKUP", label: "USD mark-up factor", def: "1.0825", kind: "number", help: "INR = USD × RBI rate × this factor." },
   { key: "NEW_GLOBAL_DISCOUNT_PCT", label: "New Global discount %", def: "15", kind: "number", help: "Taken off every New Global quote." },
   { key: "NEW_GLOBAL_MATCH", label: "New Global supplier name contains", def: "new global", kind: "text", help: "Supplier names containing this text get the discount above." },

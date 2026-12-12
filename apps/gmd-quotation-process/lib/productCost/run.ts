@@ -10,6 +10,8 @@ import { loadActuatorMaster } from "@/lib/actuatorSheet";
 import { buildRawMaterialsCostMap } from "@/lib/gmd2to1CostLookup";
 import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
 import { isSmtpConfigured, sendPbgMail } from "@/lib/services/mailer";
+import { getUsdInrRate } from "@/lib/gmd_lib/exchangeRate";
+import { parseAnyDate } from "./sources";
 import type { Attrs } from "./attrs";
 import { type ActuatorPricer, type Issue, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
 import { parseSource } from "./sources";
@@ -129,17 +131,36 @@ async function actuatorPricer(s: Settings): Promise<{ pricer: ActuatorPricer; er
   return { pricer, error: null };
 }
 
+// ------------------------------------------------------------------ USD rate
+
+/** The rate a run uses: the typed RBI rate while it is recent, else the live rate (no one has to type it). */
+export async function effectiveUsdRate(s: Settings, now = new Date()): Promise<{ rate: number | null; note: string }> {
+  const typed = num(s, "USD_INR_RBI");
+  const date = parseAnyDate(s.USD_INR_RBI_DATE ?? "");
+  const maxDays = num(s, "USD_RBI_MAX_AGE_DAYS") ?? 3;
+  if (typed && date && (now.getTime() - date.getTime()) / 86400_000 <= maxDays) return { rate: typed, note: `RBI rate ${typed} (${s.USD_INR_RBI_DATE})` };
+  try {
+    const live = await getUsdInrRate(true);
+    return { rate: Number(live.rate.toFixed(4)), note: `USD/INR ${live.rate.toFixed(2)} live (${live.source}) – ${typed ? "typed RBI rate is older than " + maxDays + " days" : "no RBI rate typed"}` };
+  } catch (e) {
+    if (typed) return { rate: typed, note: `RBI rate ${typed} (${s.USD_INR_RBI_DATE || "undated"}) – live rate unavailable` };
+    return { rate: null, note: `no USD rate (live rate unavailable: ${e instanceof Error ? e.message : e}) – USD quotes not costed` };
+  }
+}
+
 // ------------------------------------------------------------------ dry run
 
 export async function runDry(trigger: "MANUAL" | "NIGHTLY", by: string): Promise<{ runId: string; summary: Plan["summary"]; settingsNote: string[] }> {
   const run = await prisma.productCostRun.create({ data: { mode: "DRY", trigger, by } });
   try {
-    const s = await loadSettings();
+    const stored0 = await loadSettings();
+    const usd = await effectiveUsdRate(stored0);
+    const s: Settings = { ...stored0, USD_INR_RBI: usd.rate == null ? "" : String(usd.rate) };
     const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s)]);
     const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer });
     const issues = [...srcIssues, ...(act.error ? [{ source: "ACTUATOR", row: 0, reason: act.error }] : []), ...plan.issues];
     const settingsNote = [
-      ...(num(s, "USD_INR_RBI") ? [`RBI rate ${s.USD_INR_RBI}${s.USD_INR_RBI_DATE ? ` (${s.USD_INR_RBI_DATE})` : ""}`] : ["RBI rate not set – USD quotes not costed"]),
+      usd.note,
       `USD × ${s.USD_MARKUP}`, `New Global −${s.NEW_GLOBAL_DISCOUNT_PCT}%`, `TPAV ×${s.TPAV_DI_AIR_FACTOR}`, `sluice gearbox above DN${s.SLUICE_GEARBOX_ABOVE_DN}`,
     ];
     const summary = { ...plan.summary, issues: issues.length };
@@ -233,27 +254,36 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const money = (n: number | null) => (n == null ? "blank" : `₹${Math.round(n).toLocaleString("en-IN")}`);
 
-/** Nightly: a dry run (nothing written) and its flags mailed. */
-export async function runNightly(): Promise<{ runId: string; summary: Plan["summary"]; mailed: boolean; mailError: string | null }> {
+/** Nightly: a dry run, then (AUTO_APPLY on) the same Apply as the button, then the mail of what changed and the flags. */
+export async function runNightly(): Promise<{ runId: string; summary: Plan["summary"]; applied: ApplyResult | null; applyError: string | null; mailed: boolean; mailError: string | null }> {
   const { runId, summary, settingsNote } = await runDry("NIGHTLY", "system:nightly");
   const s = await loadSettings();
-  if (!flag(s, "NIGHTLY_MAIL")) return { runId, summary, mailed: false, mailError: "nightly mail off in settings" };
-  if (!isSmtpConfigured()) return { runId, summary, mailed: false, mailError: "SMTP not configured" };
+  let applied: ApplyResult | null = null, applyError: string | null = null;
+  if (flag(s, "AUTO_APPLY") && summary.changes + summary.writeBacks > 0) {
+    try { applied = await applyRun(runId, null, "system:auto-apply"); } catch (e) { applyError = e instanceof Error ? e.message : String(e); }
+  }
+  const done = { runId, summary, applied, applyError };
+  if (!flag(s, "NIGHTLY_MAIL")) return { ...done, mailed: false, mailError: "nightly mail off in settings" };
+  if (!isSmtpConfigured()) return { ...done, mailed: false, mailError: "SMTP not configured" };
   const run = (await getRun(runId))!;
   const flagged = run.stored.rows.filter((r) => r.flags.length);
   const base = (process.env.NEXTAUTH_URL ?? process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
   const lines = flagged.slice(0, 300).map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${money(r.oldCost)}</td><td>${money(r.newCost)}</td><td>${esc(r.flags.join(" · "))}</td></tr>`).join("");
   const issues = run.stored.issues.slice(0, 100).map((i) => `<li>${esc(i.source)}${i.row ? ` row ${i.row}` : ""}: ${esc(i.reason)}</li>`).join("");
-  const html = `<p>Product cost dry run ${new Date().toISOString().slice(0, 10)} – nothing was changed.</p>
-<p>${summary.changes} cost changes waiting for Apply · ${summary.flagged} flagged · ${summary.noRate} without a rate · ${summary.writeBacks} RM codes for CONSOLIDATED_VALVES · ${summary.issues} sheet rows not used.<br>${esc(settingsNote.join(" · "))}</p>
+  const appliedLine = applied
+    ? `<p><b>Applied automatically: ${applied.written} cost(s) written, ${applied.skipped.length} skipped, ${applied.writeBacks} RM code(s) written to CONSOLIDATED_VALVES.</b>${applied.sheetError ? ` ${esc(applied.sheetError)}` : ""}</p>`
+    : applyError ? `<p><b>Automatic apply failed: ${esc(applyError)}</b> – nothing was written.</p>` : "";
+  const html = `<p>Product cost run ${new Date().toISOString().slice(0, 10)}${applied ? "" : " – dry run, nothing was changed"}.</p>${appliedLine}
+<p>${summary.changes} cost changes${applied ? "" : " waiting for Apply"} · ${summary.flagged} flagged · ${summary.noRate} without a rate · ${summary.writeBacks} RM codes for CONSOLIDATED_VALVES · ${summary.issues} sheet rows not used.<br>${esc(settingsNote.join(" · "))}</p>
 ${base ? `<p><a href="${base}/raw_material/product_cost?run=${runId}">Open the dry run</a></p>` : ""}
 <table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;font-size:12px"><tr><th>RM code</th><th>Item</th><th>Old</th><th>New</th><th>Flags</th></tr>${lines}</table>
 ${flagged.length > 300 ? `<p>… ${flagged.length - 300} more on the page.</p>` : ""}${issues ? `<p>Sheet rows not used:</p><ul>${issues}</ul>` : ""}`;
   const text = `Product cost dry run: ${summary.changes} changes, ${summary.flagged} flagged, ${summary.noRate} without a rate.\n` + flagged.slice(0, 300).map((r) => `${r.code} ${money(r.oldCost)} -> ${money(r.newCost)}: ${r.flags.join("; ")}`).join("\n");
   const to = s.FLAG_MAIL_TO.split(",").map((x) => x.trim()).filter(Boolean);
-  if (!to.length) return { runId, summary, mailed: false, mailError: "no recipient in settings" };
-  const res = await sendPbgMail({ to, subject: `Product cost dry run – ${summary.flagged} flags, ${summary.changes} changes`, html, text });
-  return { runId, summary, mailed: res.ok, mailError: res.ok ? null : res.error ?? "send failed" };
+  if (!to.length) return { ...done, mailed: false, mailError: "no recipient in settings" };
+  const subject = applied ? `Product costs updated – ${applied.written} changed, ${summary.flagged} flags` : `Product cost dry run – ${summary.flagged} flags, ${summary.changes} changes`;
+  const res = await sendPbgMail({ to, subject, html, text: (applied ? `Applied: ${applied.written} written, ${applied.skipped.length} skipped.\n` : "") + text });
+  return { ...done, mailed: res.ok, mailError: res.ok ? null : res.error ?? "send failed" };
 }
 
 export { SETTING_DEFS };
