@@ -26,7 +26,10 @@ const head = (r: NonNullable<Awaited<ReturnType<typeof getRun>>>): RunHead => ({
 });
 
 /** One page of a dry run's rows, filtered and searched on the server. No run id = the latest dry run. */
-export async function loadRows(runId: string | null, filter: RowFilter, q: string, page: number): Promise<Result<RowsPage | null>> {
+export type RowSort = { key: string; dir: "asc" | "desc" } | null;
+const SORTABLE = new Set(["code", "name", "oldCost", "newCost", "oldUsd", "newUsd", "status"]);
+
+export async function loadRows(runId: string | null, filter: RowFilter, q: string, page: number, pageSize = 100, sort: RowSort = null): Promise<Result<RowsPage | null>> {
   return guarded(async () => {
     await requireAccess();
     const id = runId ?? (await latestDryRun())?.id;
@@ -38,9 +41,18 @@ export async function loadRows(runId: string | null, filter: RowFilter, q: strin
     const needle = q.trim().toLowerCase();
     const rows = all.filter((x) => match(x, filter) && (!needle || `${x.code} ${x.name} ${x.basis} ${x.flags.join(" ")}`.toLowerCase().includes(needle)));
     const counts = Object.fromEntries((["CHANGE", "KEPT", "NO_RATE", "FLAGGED", "ALL"] as RowFilter[]).map((f) => [f, all.filter((x) => match(x, f)).length])) as Record<RowFilter, number>;
+    if (sort && SORTABLE.has(sort.key)) {
+      const k = sort.key as keyof PlanRow, m = sort.dir === "asc" ? 1 : -1;
+      rows.sort((a, b) => {
+        const x = a[k], y = b[k];
+        if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1; // blanks last
+        return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * m;
+      });
+    }
+    const size = [25, 50, 100, 200, 500].includes(pageSize) ? pageSize : PAGE;
     const p = Math.max(0, page);
     const maxAgeHours = Number((await loadSettings()).DRY_RUN_MAX_AGE_HOURS) || 24;
-    return { head: head(r), rows: rows.slice(p * PAGE, (p + 1) * PAGE), total: rows.length, page: p, pageSize: PAGE, counts, issues: r.stored.issues ?? [], writeBacks: r.stored.writeBacks?.length ?? 0, maxAgeHours };
+    return { head: head(r), rows: rows.slice(p * size, (p + 1) * size), total: rows.length, page: p, pageSize: size, counts, issues: r.stored.issues ?? [], writeBacks: r.stored.writeBacks?.length ?? 0, maxAgeHours };
   });
 }
 
