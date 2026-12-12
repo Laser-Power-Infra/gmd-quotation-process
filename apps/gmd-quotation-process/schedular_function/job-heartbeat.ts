@@ -27,6 +27,7 @@ export const SYNC_JOBS = [
   "ledger",
   "pbg",
   "pbg-reminders",
+  "product-cost",
   "physical-stock-cost-bom",
   "purchase-orders",
   "raw-material",

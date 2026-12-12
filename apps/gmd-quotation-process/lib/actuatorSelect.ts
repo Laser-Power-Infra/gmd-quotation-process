@@ -70,6 +70,7 @@ export interface SelectInput {
   adaptor?: number | null; assembly?: number | null; // typed by hand: win over the estimates
   // IMPORTED (Tianjin Tangfa "TFW" valve): torque with SF, turns and top flange come from m.imported, never from MAPPING.
   origin?: "INDIAN" | "IMPORTED";
+  directMaxDn?: number; // sluice / RS / KGV direct drive up to this DN (product cost update passes its setting); default ACT_RULES
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
@@ -157,7 +158,7 @@ export function selectActuator(i: SelectInput, m: Master, free: Map<string, numb
 
   // Gearbox: BFV always a Viral worm box; sluice / RS / KGV direct up to DN300, a Viral spur box above. A typed GB CODE wins.
   const worm = valveType === "BFV" || valveType === "BFV-IMP";
-  const needGb = worm || Number(dn) > ACT_RULES.directMaxDn;
+  const needGb = worm || Number(dn) > (i.directMaxDn ?? ACT_RULES.directMaxDn);
   const typeOk = (t: unknown) => (worm ? /worm/i.test(str(t) ?? "") : !!str(t) && !/worm/i.test(str(t)!));
   const viral = (v: Row): GbOpt => {
     const erp = str(v.erpCode), ratio = last(v.ratio, /(\d+(?:\.\d+)?)\s*:\s*1/g), ma = last(v.ma, /(\d+(?:\.\d+)?)/g);

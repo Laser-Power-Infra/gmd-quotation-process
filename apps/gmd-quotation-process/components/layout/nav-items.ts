@@ -30,6 +30,7 @@ export const NAV: NavEntry[] = [
     label: "Materials",
     items: [
       { label: "Raw Material", href: "/raw_material" },
+      { label: "Product Cost Update", href: "/raw_material/product_cost" },
       { label: "Physical Stock", href: "/physical_stock" },
 
       { label: "Actuator & Gearbox Mapping", href: "/actuator_mapping" },

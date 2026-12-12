@@ -1,0 +1,133 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { attrsOf, rmAttrs, sameItem, parsePn, parseStd } from '../lib/productCost/attrs.js'
+import { bandAmount, colIndex, colLetter, parseColumns, validateSetting, withDefaults } from '../lib/productCost/settings.js'
+import { chooseQuote, isExcluded, planProductCost, priceQuote, type ActuatorPricer, type RawQuote, type RmIn, type Usage } from '../lib/productCost/engine.js'
+import { parseRate, parseSource } from '../lib/productCost/sources.js'
+
+const S = (o: Record<string, string> = {}) => withDefaults({ USD_INR_RBI: '85', ...o })
+const d = (s: string) => new Date(s)
+const q = (o: Partial<RawQuote> = {}): RawQuote => ({ source: 'CV', row: 2, code: 'RSV000100', desc: '', attrs: null, rate: 1000, currency: 'INR', supplier: 'ABC', offerNo: '', date: d('2026-10-01'), ...o })
+const rm = (code: string, name: string, cost: number | null = null, o: Partial<RmIn> = {}): RmIn => ({ code, itemNameAuto: name, cost, usd: null, ...o })
+const noAct: ActuatorPricer = () => ({ parts: [], pending: ['no actuator'], flags: [] })
+const plan = (quotes: RawQuote[], rms: RmIn[], o: { usage?: Map<string, Usage>; s?: Record<string, string>; pricer?: ActuatorPricer } = {}) =>
+  planProductCost({ quotes, rms, usage: o.usage ?? new Map(), settings: S(o.s), pricer: o.pricer ?? noAct })
+const row = (p: ReturnType<typeof plan>, code: string) => p.rows.find((r) => r.code === code)
+
+// ---------------------------------------------------------------- settings
+test('settings: defaults, bands, columns', () => {
+  const s = withDefaults({})
+  assert.equal(s.USD_MARKUP, '1.0825'); assert.equal(s.TPAV_DI_AIR_FACTOR, '1.5'); assert.equal(s.SLUICE_GEARBOX_ABOVE_DN, '300'); assert.equal(s.NEW_GLOBAL_DISCOUNT_PCT, '15')
+  assert.equal(bandAmount('150:2500, 300:3500, *:5000', 100), 2500)
+  assert.equal(bandAmount('150:2500, 300:3500, *:5000', 300), 3500)
+  assert.equal(bandAmount('150:2500, 300:3500, *:5000', 1200), 5000)
+  assert.deepEqual(parseColumns('rate=H, code=U, desc='), { rate: 7, code: 20 })
+  assert.equal(colLetter(colIndex('AB')), 'AB')
+  assert.ok(validateSetting('USD_MARKUP', 'abc')); assert.equal(validateSetting('USD_MARKUP', '1.09'), null)
+})
+
+// ---------------------------------------------------------------- attributes
+test('attributes: type / seat / PN / size / MOC / std', () => {
+  const a = attrsOf('SLUICE VALVE RESILIENT SEATED DI PN16 DN200 IS 14846')
+  assert.deepEqual([a.type, a.seat, a.pn, a.dn, a.moc, a.std, a.actuated], ['SLUICE VALVE', 'RESILIENT', 'PN16', 200, 'DI', 'IS 14846', false])
+  assert.equal(parsePn('PN-10/16'), 'PN16'); assert.equal(parsePn('CLASS 300'), 'PN40')
+  assert.equal(parseStd('IS:1538 Part 4'), 'IS 1538 P4')
+  assert.equal(attrsOf('GUN METAL GATE VALVE 50 MM').seat, null) // "metal" in gun metal is not a seat
+  assert.ok(attrsOf('BFV DN300 WITH ELECTRIC ACTUATOR').actuated)
+})
+
+test('IS 1538 and IS 9523 are never mixed', () => {
+  const a = attrsOf('DI FITTING TEE DN200 PN10 IS 1538 SLUICE VALVE')
+  const b = attrsOf('DI FITTING TEE DN200 PN10 IS 9523 SLUICE VALVE')
+  assert.equal(sameItem(a, b), false)
+  assert.equal(sameItem(a, attrsOf('DI FITTING TEE DN200 PN10 IS 1538 SLUICE VALVE')), true)
+})
+
+// ---------------------------------------------------------------- quotes
+test('USD = RBI x 1.0825, New Global -15%, factors from settings', () => {
+  assert.deepEqual(priceQuote({ rate: 10, currency: 'USD', supplier: 'X' }, S()), { inr: 920.13, usd: 10 })
+  assert.deepEqual(priceQuote({ rate: 1000, currency: 'INR', supplier: 'New Global Engineering Concern' }, S()), { inr: 850, usd: null })
+  assert.deepEqual(priceQuote({ rate: 1000, currency: 'INR', supplier: 'New Global' }, S({ NEW_GLOBAL_DISCOUNT_PCT: '10' })), { inr: 900, usd: null })
+  assert.deepEqual(priceQuote({ rate: 10, currency: 'USD', supplier: 'X' }, S({ USD_MARKUP: '1.1' })), { inr: 935, usd: 10 })
+  assert.ok('error' in priceQuote({ rate: 10, currency: 'USD', supplier: 'X' }, S({ USD_INR_RBI: '' })))
+})
+
+test('Pappu / job-worker rates are never used', () => {
+  assert.ok(isExcluded('Pappu Engineering', S())); assert.ok(isExcluded('XYZ (Job Work)', S())); assert.ok(!isExcluded('Viral', S()))
+  const p = plan([q({ supplier: 'Pappu', rate: 10 })], [rm('RSV000100', 'SLUICE VALVE')])
+  assert.equal(p.summary.excluded, 1); assert.equal(row(p, 'RSV000100')?.newCost ?? null, null)
+})
+
+test('latest quote wins; a supplier quoting higher than before keeps the earlier lower rate, flagged', () => {
+  const pr = (o: Partial<RawQuote>) => ({ ...q(o), inr: o.rate ?? 1000, usd: null })
+  const a = chooseQuote([pr({ rate: 900, supplier: 'A', date: d('2026-01-01') }), pr({ rate: 1100, supplier: 'B', date: d('2026-06-01') })])!
+  assert.equal(a.q.inr, 1100); assert.equal(a.flags.length, 0) // another supplier's latest: latest wins
+  const b = chooseQuote([pr({ rate: 900, supplier: 'A', date: d('2026-01-01') }), pr({ rate: 1100, supplier: 'A', date: d('2026-06-01') })])!
+  assert.equal(b.q.inr, 900); assert.match(b.flags[0], /quoted higher/)
+})
+
+// ---------------------------------------------------------------- scope
+test('scope: blank cost and pending-docket items only; others kept, never written', () => {
+  const rms = [rm('RSV000100', 'A', null), rm('RSV000200', 'B', 500), rm('RSV000300', 'C', 500)]
+  const quotes = [q({ code: 'RSV000100' }), q({ code: 'RSV000200', row: 3 }), q({ code: 'RSV000300', row: 4 })]
+  const p = plan(quotes, rms, { usage: new Map([['RSV000300', { pending: true }]]) })
+  assert.equal(row(p, 'RSV000100')!.status, 'CHANGE')
+  assert.equal(row(p, 'RSV000200')!.status, 'KEPT')
+  assert.equal(row(p, 'RSV000300')!.status, 'CHANGE')
+})
+
+test('a row without RM code is matched on attributes and its code written back; ambiguous = listed', () => {
+  const rms = [rm('RSV000100', 'SLUICE VALVE RESILIENT SEATED DI PN16 DN200 IS 14846'), rm('RSV000101', 'SLUICE VALVE RESILIENT SEATED DI PN16 DN250 IS 14846')]
+  const desc = 'RS SLUICE VALVE DI PN16 DN200 IS 14846'
+  const p = plan([q({ code: null, desc, attrs: attrsOf(desc), row: 9 })], rms)
+  assert.equal(row(p, 'RSV000100')!.newCost, 1000)
+  assert.deepEqual(p.writeBacks, [{ row: 9, code: 'RSV000100', desc }])
+  const twin = [...rms, rm('RSV000102', 'SLUICE VALVE RESILIENT SEATED DI PN16 DN200 IS 14846')]
+  const p2 = plan([q({ code: null, desc, attrs: attrsOf(desc), row: 9 })], twin)
+  assert.equal(p2.writeBacks.length, 0); assert.match(p2.issues[0].reason, /matches 2 RM items/)
+})
+
+// ---------------------------------------------------------------- special items
+test('TPAV in CS = DI air valve x 1.5 + CS sluice', () => {
+  const rms = [rm('TPV000100', 'TPAV CS DN100 PN16'), rm('AIR000100', 'AIR VALVE DI DN100 PN16', 10000), rm('SLV000100', 'SLUICE VALVE CS DN100 PN16', 20000)]
+  const p = plan([], rms)
+  assert.equal(row(p, 'TPV000100')!.newCost, 35000)
+  assert.equal(plan([], rms, { s: { TPAV_DI_AIR_FACTOR: '2' } }).rows.find((r) => r.code === 'TPV000100')!.newCost, 40000)
+  assert.equal(row(plan([], rms.slice(0, 2)), 'TPV000100')!.status, 'NO_RATE')
+})
+
+test('actuated = valve + actuator + gearbox + adaptor/assembly band', () => {
+  const rms = [rm('BFV000300', 'BUTTERFLY VALVE DI PN10 DN300', 40000), rm('BFA000300', 'BUTTERFLY VALVE DI PN10 DN300 WITH ACTUATOR')]
+  const pricer: ActuatorPricer = (_r, _a, extra) => ({ parts: [{ label: 'Actuator', amount: 60000 }, { label: 'Viral gearbox', amount: 15000 }, { label: 'Adaptor / assembly (est.)', amount: extra }], pending: [], flags: [] })
+  const p = plan([], rms, { pricer })
+  assert.equal(row(p, 'BFA000300')!.newCost, 40000 + 60000 + 15000 + 3500)
+  const pend = plan([], rms)
+  assert.equal(row(pend, 'BFA000300')!.status, 'NO_RATE')
+})
+
+test('size order: a smaller size above a bigger one is scaled down and flagged', () => {
+  const rms = [rm('SLV000100', 'SLUICE VALVE DI PN16 DN100', null), rm('SLV000150', 'SLUICE VALVE DI PN16 DN150', null)]
+  const p = plan([q({ code: 'SLV000100', rate: 12000 }), q({ code: 'SLV000150', rate: 9000, row: 3 })], rms)
+  const r = row(p, 'SLV000100')!
+  assert.equal(r.newCost, 6000) // 9000 x 100/150
+  assert.match(r.flags.join(' '), /Size order/)
+  const off = plan([q({ code: 'SLV000100', rate: 12000 }), q({ code: 'SLV000150', rate: 9000, row: 3 })], rms, { s: { SIZE_ORDER_CHECK: '0' } })
+  assert.equal(row(off, 'SLV000100')!.newCost, 12000)
+})
+
+// ---------------------------------------------------------------- sheet parsing
+test('sheet rows: rate / currency / codes', () => {
+  assert.deepEqual(parseRate('$7.00', null), { rate: 7, currency: 'USD' })
+  assert.deepEqual(parseRate('₹1,200', null), { rate: 1200, currency: 'INR' })
+  assert.equal(parseRate('1200', null), null)
+  assert.deepEqual(parseRate('1200', 'USD'), { rate: 1200, currency: 'USD' })
+  const r = (rate: string, code: string) => { const x = Array(21).fill(''); x[7] = rate; x[15] = 'S'; x[17] = '12-Apr-2025'; x[20] = code; return x }
+  const out = parseSource([[], r('$7.00', 'RSD110063'), r('₹1,200', 'RSD110063, RSD110015'), r('$5', 'bad'), r('-', 'RSD110063')], { source: 'CV', columns: withDefaults({}).CV_COLUMNS, fallbackCurrency: null })
+  assert.equal(out.quotes.length, 1); assert.equal(out.issues.length, 2); assert.equal(out.codeCol, 20)
+  assert.equal(out.quotes[0].date?.toISOString().slice(0, 10), '2025-04-12')
+})
+
+test('RM attributes come from the L-columns first', () => {
+  const a = rmAttrs({ itemNameAuto: 'VALVE 8 INCH', l2ValveType: 'SLUICE VALVE', l3Dia: '200', l5Material: 'DI', l6Std: 'IS 14846' })
+  assert.deepEqual([a.type, a.dn, a.moc, a.std], ['SLUICE VALVE', 200, 'DI', 'IS 14846'])
+})

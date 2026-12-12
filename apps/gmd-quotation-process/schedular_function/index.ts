@@ -232,6 +232,11 @@ export {
 } from "./run-pbg";
 
 export {
+  runScheduledProductCost,
+  type ScheduledProductCostResult,
+} from "./run-product-cost";
+
+export {
   runScheduledClosureStatus,
   type ScheduledClosureStatusResult,
 } from "./run-closure-status";

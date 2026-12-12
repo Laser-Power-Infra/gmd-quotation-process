@@ -2,6 +2,7 @@
 // Columns (A:U): H Rate ("$7.00" / "₹1,200"), P supplier name, Q offer no, R offer date (dd-Mon-yyyy, "-" = none), U RM CODE.
 import { latestOffer } from "./actuatorCost";
 
+// Defaults only: the product cost update (lib/productCost) takes both from its editable settings (USD_MARKUP, NEW_GLOBAL_DISCOUNT_PCT).
 export const USD_MARKUP = 1.0825; // Puja 1 Dec: USD = RBI reference rate x 1.0825
 export const NEW_GLOBAL_FACTOR = 0.85; // New Global Engineering Concern, Howrah quotes: -15%
 export const VALID_ERP_CODE = /^[A-Z]{3}[0-9]{6}$/;
@@ -44,7 +45,7 @@ export function latestQuotes(quotes: Quote[]): Map<string, Quote> {
 }
 
 /** INR cost: USD x (reference rate x 1.0825), then New Global (Howrah) x 0.85. Rounded to paise like uploadSupplierRatesAction. */
-export function quoteToInr(q: Pick<Quote, "rate" | "currency" | "supplier">, usdInrReference: number): number {
-  const inr = q.currency === "USD" ? q.rate * usdInrReference * USD_MARKUP : q.rate;
-  return Number((/new global/i.test(q.supplier) ? inr * NEW_GLOBAL_FACTOR : inr).toFixed(2));
+export function quoteToInr(q: Pick<Quote, "rate" | "currency" | "supplier">, usdInrReference: number, f = { usdMarkup: USD_MARKUP, newGlobalFactor: NEW_GLOBAL_FACTOR }): number {
+  const inr = q.currency === "USD" ? q.rate * usdInrReference * f.usdMarkup : q.rate;
+  return Number((/new global/i.test(q.supplier) ? inr * f.newGlobalFactor : inr).toFixed(2));
 }

@@ -1,0 +1,223 @@
+// Product cost update – the rules, without I/O (run.ts loads the data and writes). Puja 12-12-2026.
+//
+//  Rates      CONSOLIDATED_VALVES + Tina's rate list. A row names its RM code (col U), else it is matched on type, seat,
+//             PN, size, MOC and standard (attrs.ts – IS 1538 and IS 9523 never mixed); one RM item = its code is written
+//             back to col U on Apply, several = listed, never guessed.
+//  Quote      latest dated quote wins; a supplier quoting higher than its own earlier quote is flagged and the earlier
+//             lower rate kept. USD x RBI x USD_MARKUP; New Global less NEW_GLOBAL_DISCOUNT_PCT; excluded suppliers
+//             (Pappu, job workers) are never used.
+//  Special    TPAV in CS = DI air valve x TPAV_DI_AIR_FACTOR + CS sluice valve (same size). Actuated = valve + actuator
+//             (new wiring diagram, never old stock) + Viral gearbox + adaptor / assembly estimate (ADAPTOR_ASSEMBLY_BANDS);
+//             gearbox for sluice only above SLUICE_GEARBOX_ABOVE_DN, BFV always (actuatorSelect).
+//  Size order a smaller size never costs more than a bigger one of the same item: scaled down by DN ratio + flagged.
+//  Scope      only blank costs and items on pending dockets (not sent, line not validated). Everything else is shown
+//             as "kept" and never written.
+import { latestOffer } from "../actuatorCost";
+import { type Attrs, isComponentRow, matchable, rmAttrs, sameItem, sizeGroupKey, type RmText } from "./attrs";
+import { bandAmount, flag, list, num, type Settings } from "./settings";
+
+export const VALID_RM_CODE = /^[A-Z]{3}[0-9]{6}$/;
+
+export interface RawQuote {
+  source: "CV" | "TINA"; row: number; code: string | null; desc: string; attrs: Attrs | null;
+  rate: number; currency: "USD" | "INR"; supplier: string; offerNo: string; date: Date | null;
+}
+export interface RmIn extends RmText { code: string; cost: number | null; usd: number | null }
+export interface Usage { pending: boolean } // on a pending docket line that is not validated
+export interface ActuatorParts { parts: { label: string; amount: number | null }[]; pending: string[]; flags: string[] }
+/** Supplied by run.ts (wraps actuatorSelect): the actuator side of one actuated RM item, gearbox rule included. */
+export type ActuatorPricer = (rm: RmIn, attrs: Attrs, adaptorAssembly: number | null) => ActuatorParts;
+
+export type RowStatus = "CHANGE" | "KEPT" | "NO_RATE";
+export interface PlanRow {
+  code: string; name: string; oldCost: number | null; newCost: number | null; oldUsd: number | null; newUsd: number | null;
+  basis: string; flags: string[]; status: RowStatus; reason: string | null;
+}
+export interface WriteBack { row: number; code: string; desc: string }
+export interface Issue { source: string; row: number; reason: string }
+export interface Plan {
+  rows: PlanRow[]; writeBacks: WriteBack[]; issues: Issue[];
+  summary: { quotesRead: number; quotesUsed: number; excluded: number; changes: number; kept: number; noRate: number; unchanged: number; writeBacks: number; flagged: number; issues: number };
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const inr = (n: number | null) => (n == null ? "–" : `₹${Math.round(n).toLocaleString("en-IN")}`);
+const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "undated");
+
+interface Priced extends RawQuote { inr: number; usd: number | null }
+
+/** INR of one quote, or the reason it cannot be priced. */
+export function priceQuote(q: Pick<RawQuote, "rate" | "currency" | "supplier">, s: Settings): { inr: number; usd: number | null } | { error: string } {
+  const ng = (s.NEW_GLOBAL_MATCH ?? "").trim().toLowerCase();
+  const factor = ng && q.supplier.toLowerCase().includes(ng) ? 1 - (num(s, "NEW_GLOBAL_DISCOUNT_PCT") ?? 0) / 100 : 1;
+  if (q.currency === "INR") return { inr: r2(q.rate * factor), usd: null };
+  const rbi = num(s, "USD_INR_RBI");
+  if (!(rbi && rbi > 0)) return { error: "USD quote – RBI rate not set in settings" };
+  const usd = r2(q.rate * factor);
+  return { inr: r2(usd * rbi * (num(s, "USD_MARKUP") ?? 1)), usd };
+}
+
+export const isExcluded = (supplier: string, s: Settings) => {
+  const sup = supplier.toLowerCase();
+  return list(s, "EXCLUDED_SUPPLIERS").some((x) => sup.includes(x));
+};
+
+/** Latest quote wins; if that supplier quoted lower before, the earlier lower rate is kept (flagged). */
+export function chooseQuote(qs: Priced[]): { q: Priced; flags: string[] } | null {
+  if (!qs.length) return null;
+  let latest = qs[0];
+  for (const q of qs.slice(1)) if (latestOffer(latest.date, q.date)) latest = q;
+  const sup = latest.supplier.trim().toLowerCase();
+  const earlier = qs.filter((q) => q !== latest && q.supplier.trim().toLowerCase() === sup && q.inr < latest.inr - 0.005
+    && (!latest.date || !q.date || q.date.getTime() <= latest.date.getTime()));
+  if (!earlier.length) return { q: latest, flags: [] };
+  const low = earlier.reduce((a, b) => (b.inr < a.inr ? b : a));
+  return { q: low, flags: [`${latest.supplier || "Supplier"} quoted higher (${inr(latest.inr)} on ${day(latest.date)}, ${latest.source} row ${latest.row}) than before – earlier lower ${inr(low.inr)} (${day(low.date)}) kept`] };
+}
+
+export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer }): Plan {
+  const { quotes, rms, usage, settings: s, pricer } = input;
+  const issues: Issue[] = [];
+  const writeBacks: WriteBack[] = [];
+  const byCode = new Map(rms.map((r) => [r.code, r]));
+  const attrs = new Map(rms.map((r) => [r.code, rmAttrs(r)]));
+  const whole = rms.filter((r) => !isComponentRow(r) && matchable(attrs.get(r.code)!));
+
+  // 1. Price and place every quote.
+  const perCode = new Map<string, Priced[]>();
+  let excluded = 0, used = 0;
+  for (const q of quotes) {
+    if (isExcluded(q.supplier, s)) { excluded++; continue; }
+    const p = priceQuote(q, s);
+    if ("error" in p) { issues.push({ source: q.source, row: q.row, reason: p.error }); continue; }
+    let code = q.code;
+    if (code) {
+      if (!byCode.has(code)) { issues.push({ source: q.source, row: q.row, reason: `RM code ${code} not in the Raw Material master` }); continue; }
+    } else {
+      if (!q.attrs || !matchable(q.attrs)) { issues.push({ source: q.source, row: q.row, reason: `no RM code and type / size / MOC not readable: "${q.desc.slice(0, 80)}"` }); continue; }
+      const hits = whole.filter((r) => sameItem(q.attrs!, attrs.get(r.code)!));
+      if (hits.length !== 1) {
+        issues.push({ source: q.source, row: q.row, reason: hits.length ? `matches ${hits.length} RM items (${hits.slice(0, 4).map((h) => h.code).join(", ")}${hits.length > 4 ? "…" : ""}) – add the RM code by hand` : `no RM item with the same type / seat / PN / size / MOC / standard: "${q.desc.slice(0, 80)}"` });
+        continue;
+      }
+      code = hits[0].code;
+      if (q.source === "CV") writeBacks.push({ row: q.row, code, desc: q.desc });
+    }
+    used++;
+    (perCode.get(code) ?? perCode.set(code, []).get(code)!).push({ ...q, code, ...p });
+  }
+
+  // 2. Direct quotes.
+  const next = new Map<string, { cost: number; usd: number | null; basis: string; flags: string[] }>();
+  for (const [code, qs] of perCode) {
+    const c = chooseQuote(qs);
+    if (!c) continue;
+    const q = c.q;
+    const conv = q.currency === "USD" ? ` = $${q.usd} × ${num(s, "USD_INR_RBI")} × ${num(s, "USD_MARKUP")}` : "";
+    next.set(code, { cost: q.inr, usd: q.usd, basis: `${q.source === "CV" ? "CONSOLIDATED_VALVES" : "Tina's list"} row ${q.row}: ${q.supplier || "no supplier"}${q.offerNo ? ` ${q.offerNo}` : ""} ${day(q.date)}, ${q.currency} ${q.rate}${conv}`, flags: [...c.flags] });
+  }
+  const costOf = (code: string) => next.get(code)?.cost ?? byCode.get(code)?.cost ?? null;
+  const find = (pred: (a: Attrs) => boolean) => whole.filter((r) => pred(attrs.get(r.code)!));
+
+  // 3. TPAV in CS = DI air valve x factor + CS sluice valve, same size (and PN when both say one).
+  const tpavFactor = num(s, "TPAV_DI_AIR_FACTOR") ?? 1.5;
+  for (const r of whole) {
+    const a = attrs.get(r.code)!;
+    if (a.type !== "TPAV" || a.moc !== "CS" || a.actuated) continue;
+    const pnOk = (b: Attrs) => !a.pn || !b.pn || a.pn === b.pn;
+    const pickLow = (rows: RmIn[]) => rows.filter((x) => costOf(x.code) != null).sort((x, y) => costOf(x.code)! - costOf(y.code)!)[0] ?? null;
+    const air = pickLow(find((b) => b.type === "AIR VALVE" && b.moc === "DI" && b.dn === a.dn && !b.actuated && pnOk(b)));
+    const sv = pickLow(find((b) => b.type === "SLUICE VALVE" && b.moc === "CS" && b.dn === a.dn && !b.actuated && pnOk(b)));
+    const prev = next.get(r.code);
+    if (!air || !sv) {
+      next.delete(r.code);
+      next.set(r.code, { cost: NaN, usd: null, basis: "TPAV (CS) rule", flags: [`TPAV (CS) DN${a.dn}: no costed ${!air ? "DI air valve" : "CS sluice valve"} of the same size – not costed`] });
+      continue;
+    }
+    const cost = r2(costOf(air.code)! * tpavFactor + costOf(sv.code)!);
+    next.set(r.code, {
+      cost, usd: null, basis: `TPAV (CS) = DI air valve ${air.code} ${inr(costOf(air.code))} × ${tpavFactor} + CS sluice ${sv.code} ${inr(costOf(sv.code))}`,
+      flags: prev && Number.isFinite(prev.cost) ? [`direct quote ${inr(prev.cost)} ignored – TPAV (CS) rule applies`] : [],
+    });
+  }
+
+  // 4. Actuated = bare valve (same item, not actuated) + actuator + Viral gearbox + adaptor / assembly estimate.
+  const bands = s.ADAPTOR_ASSEMBLY_BANDS ?? "";
+  for (const r of whole) {
+    const a = attrs.get(r.code)!;
+    if (!a.actuated) continue;
+    const bare = find((b) => !b.actuated && b.type === a.type && b.seat === a.seat && b.pn === a.pn && b.dn === a.dn && b.moc === a.moc && b.std === a.std)
+      .filter((x) => costOf(x.code) != null);
+    const valve = bare.sort((x, y) => costOf(x.code)! - costOf(y.code)!)[0] ?? null;
+    const extra = bandAmount(bands, a.dn);
+    const act = pricer(r, a, extra);
+    const pending = [...(valve ? [] : ["bare valve (same item without actuator) has no cost"]), ...(extra == null ? ["no adaptor / assembly band for this size"] : []), ...act.pending];
+    if (pending.length) { next.set(r.code, { cost: NaN, usd: null, basis: "Actuated rule", flags: [`Actuated: ${pending.join("; ")} – not costed`, ...act.flags] }); continue; }
+    const parts = [{ label: `Valve ${valve!.code}`, amount: costOf(valve!.code)! }, ...act.parts];
+    const cost = r2(parts.reduce((t, p) => t + (p.amount ?? 0), 0));
+    next.set(r.code, { cost, usd: null, basis: `Actuated = ${parts.map((p) => `${p.label} ${inr(p.amount)}`).join(" + ")}`, flags: act.flags });
+  }
+
+  // 5. Size order within the same item (all but size): from the biggest down, a smaller one above the cheapest bigger one is scaled.
+  if (flag(s, "SIZE_ORDER_CHECK")) {
+    const groups = new Map<string, RmIn[]>();
+    for (const r of whole) { const k = sizeGroupKey(attrs.get(r.code)!); (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.sort((x, y) => attrs.get(y.code)!.dn! - attrs.get(x.code)!.dn!);
+      let floor: { code: string; dn: number; cost: number } | null = null;
+      for (const r of g) {
+        const dn = attrs.get(r.code)!.dn!;
+        const n = next.get(r.code);
+        const c = n && Number.isFinite(n.cost) ? n.cost : byCode.get(r.code)!.cost;
+        if (c == null) continue;
+        if (floor && dn < floor.dn && c > floor.cost + 0.005) {
+          const scaled = r2(floor.cost * dn / floor.dn);
+          const msg = `Size order: DN${dn} ${inr(c)} is above DN${floor.dn} ${floor.code} ${inr(floor.cost)}`;
+          const mayWrite = byCode.get(r.code)!.cost == null || usage.get(r.code)?.pending;
+          if (mayWrite) {
+            next.set(r.code, { cost: scaled, usd: null, basis: `${n?.basis ?? "cost on file"} → scaled to DN${floor.dn} × ${dn}/${floor.dn}`, flags: [...(n?.flags ?? []), `${msg} – scaled down to ${inr(scaled)}`] });
+            floor = { code: r.code, dn, cost: scaled };
+          } else {
+            next.set(r.code, { cost: n?.cost ?? c, usd: n?.usd ?? null, basis: n?.basis ?? "cost on file", flags: [...(n?.flags ?? []), `${msg} – check (item not in scope, not changed)`] });
+          }
+          continue;
+        }
+        if (!floor || c < floor.cost) floor = { code: r.code, dn, cost: c };
+      }
+    }
+  }
+
+  // 6. Rows: what would change, what is kept and why, and valve items with a blank cost but no rate.
+  const rows: PlanRow[] = [];
+  let unchanged = 0;
+  for (const r of rms) {
+    const n = next.get(r.code);
+    const name = r.itemNameAuto || r.itemNameDerived || "";
+    const inScope = r.cost == null || !!usage.get(r.code)?.pending;
+    if (!n) {
+      if (r.cost == null && whole.includes(r)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: "", flags: ["No rate in CONSOLIDATED_VALVES / Tina's list"], status: "NO_RATE", reason: null });
+      continue;
+    }
+    if (!Number.isFinite(n.cost)) { rows.push({ code: r.code, name, oldCost: r.cost, newCost: null, oldUsd: r.usd, newUsd: null, basis: n.basis, flags: n.flags, status: "NO_RATE", reason: null }); continue; }
+    const same = r.cost != null && Math.abs(r.cost - n.cost) < 0.5 && (n.usd == null || n.usd === r.usd);
+    if (same && !n.flags.length) { unchanged++; continue; }
+    const status: RowStatus = same ? "KEPT" : inScope ? "CHANGE" : "KEPT";
+    const reason = same ? "same cost" : inScope ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
+    // An INR rate leaves the USD COST on file as it is: said, so nobody reads the old USD as today's.
+    const flags = status === "CHANGE" && n.usd == null && r.usd != null ? [...n.flags, `USD cost on file ($${r.usd}) kept – the new cost is not from a USD quote`] : n.flags;
+    rows.push({ code: r.code, name, oldCost: r.cost, newCost: n.cost, oldUsd: r.usd, newUsd: n.usd ?? (status === "CHANGE" ? r.usd : null), basis: n.basis, flags, status, reason });
+  }
+  rows.sort((a, b) => (a.status === b.status ? a.code.localeCompare(b.code) : a.status === "CHANGE" ? -1 : b.status === "CHANGE" ? 1 : a.status.localeCompare(b.status)));
+  // A col U write-back only for codes whose cost this run may set or that already match; never two codes into one row.
+  const wb = [...new Map(writeBacks.map((w) => [w.row, w])).values()];
+  return {
+    rows, writeBacks: wb, issues,
+    summary: {
+      quotesRead: quotes.length, quotesUsed: used, excluded,
+      changes: rows.filter((x) => x.status === "CHANGE").length, kept: rows.filter((x) => x.status === "KEPT").length,
+      noRate: rows.filter((x) => x.status === "NO_RATE").length, unchanged, writeBacks: wb.length,
+      flagged: rows.filter((x) => x.flags.length).length, issues: issues.length,
+    },
+  };
+}

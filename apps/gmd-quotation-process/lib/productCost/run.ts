@@ -1,0 +1,259 @@
+// Product cost update – DB / sheet side: dry run, apply, settings, nightly mail. The rules are in engine.ts.
+import "server-only";
+import { sheets as googleSheets } from "@googleapis/sheets";
+import { Prisma } from "@gmd/db-quotation";
+import { prisma } from "@/lib/prisma";
+import { getOAuthClient } from "@/lib/googleAuth";
+import { deriveMapKey } from "@/lib/actuatorCost";
+import { selectActuator } from "@/lib/actuatorSelect";
+import { loadActuatorMaster } from "@/lib/actuatorSheet";
+import { buildRawMaterialsCostMap } from "@/lib/gmd2to1CostLookup";
+import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
+import { isSmtpConfigured, sendPbgMail } from "@/lib/services/mailer";
+import type { Attrs } from "./attrs";
+import { type ActuatorPricer, type Issue, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
+import { parseSource } from "./sources";
+import { colLetter, flag, num, SETTING_DEFS, type Settings, validateSetting, withDefaults } from "./settings";
+
+const GMD_CLIENTS_WISE = "1sf-uCfCSAUovNAWJSiSyojTPFvUSzmp23keF0ymkjIE"; // same default as scripts/sync-valve-cost-from-sheet.ts
+const AUDIT_MASTER = "RAW_MATERIAL";
+const NO_FREE_STOCK = new Map<string, number>(); // stock actuators have the old wiring diagram: never priced here
+
+export interface StoredRun { rows: PlanRow[]; writeBacks: WriteBack[]; issues: Issue[]; cvSheet: { id: string; tab: string; codeCol: string | null } }
+
+// ------------------------------------------------------------------ settings
+
+export async function loadSettings(): Promise<Settings> {
+  const rows = await prisma.productCostSetting.findMany();
+  return withDefaults(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+}
+
+/** Saves the changed keys only; refused as a whole when any value is unusable. Every change is in MasterAuditLog. */
+export async function saveSettings(values: Record<string, string>, by: string): Promise<{ saved: number; errors: string[] }> {
+  const errors = Object.entries(values).map(([k, v]) => validateSetting(k, v)).filter((e): e is string => !!e);
+  if (errors.length) return { saved: 0, errors };
+  const cur = await loadSettings();
+  const changed = Object.entries(values).filter(([k, v]) => (cur[k] ?? "") !== v.trim());
+  await prisma.$transaction(changed.flatMap(([key, v]) => [
+    prisma.productCostSetting.upsert({ where: { key }, create: { key, value: v.trim(), updatedBy: by }, update: { value: v.trim(), updatedBy: by } }),
+    prisma.masterAuditLog.create({ data: { master: "PRODUCT_COST_SETTING", recordKey: key, action: "UPDATE", field: "value", oldValue: cur[key] ?? null, newValue: v.trim(), by } }),
+  ]));
+  return { saved: changed.length, errors: [] };
+}
+
+// ------------------------------------------------------------------ inputs
+
+async function readTab(id: string, tab: string): Promise<string[][]> {
+  const sheets = googleSheets({ version: "v4", auth: getOAuthClient() });
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: id, range: `'${tab}'!A:ZZ`, valueRenderOption: "FORMATTED_VALUE" });
+  return (res.data.values ?? []).map((r) => r.map((v) => String(v ?? "")));
+}
+
+const cvId = (s: Settings) => s.CV_SPREADSHEET_ID || process.env.CLIENTS_WISE_SPREADSHEET_ID || GMD_CLIENTS_WISE;
+
+async function loadQuotes(s: Settings): Promise<{ quotes: RawQuote[]; issues: Issue[]; codeCol: number | null }> {
+  const cv = parseSource(await readTab(cvId(s), s.CV_TAB), { source: "CV", columns: s.CV_COLUMNS, fallbackCurrency: null });
+  const issues = [...cv.issues];
+  let tina: RawQuote[] = [];
+  if (!s.TINA_SPREADSHEET_ID || !s.TINA_TAB) issues.push({ source: "TINA", row: 0, reason: "Tina's rate list not set up (settings: spreadsheet id, tab, columns) – not read" });
+  else {
+    try {
+      const t = parseSource(await readTab(s.TINA_SPREADSHEET_ID, s.TINA_TAB), { source: "TINA", columns: s.TINA_COLUMNS, fallbackCurrency: /INR/i.test(s.TINA_CURRENCY) ? "INR" : "USD", supplier: s.TINA_SUPPLIER || "Tina" });
+      tina = t.quotes; issues.push(...t.issues);
+    } catch (e) { issues.push({ source: "TINA", row: 0, reason: `Tina's rate list could not be read: ${e instanceof Error ? e.message : e}` }); }
+  }
+  return { quotes: [...cv.quotes, ...tina], issues, codeCol: cv.codeCol };
+}
+
+const dec = (d: Prisma.Decimal | null) => (d == null ? null : Number(d));
+const usdOf = (s: string | null) => (s?.trim() && Number.isFinite(Number(s)) && Number(s) > 0 ? Number(s) : null);
+
+async function loadRms(): Promise<RmIn[]> {
+  const rows = await prisma.rawMaterial.findMany({
+    where: { erpItemCode: { not: null } },
+    select: { erpItemCode: true, itemNameAuto: true, itemNameDerived: true, l2ValveType: true, l3Dia: true, l4Component: true, l5Material: true, l6Std: true, l7Dimension: true, cost: true, usdRateOption: true },
+  });
+  return rows.map((r) => ({ ...r, code: r.erpItemCode!, cost: dec(r.cost) && dec(r.cost)! > 0 ? dec(r.cost) : null, usd: usdOf(r.usdRateOption) }));
+}
+
+/** RM codes on a pending docket (offer not sent, not frozen) line that is not validated. */
+async function loadUsage(): Promise<Map<string, Usage>> {
+  const items = await prisma.enquiryItem.findMany({
+    // Blank-safe on purpose: a NOT / not-in on a nullable column also drops the NULL rows in SQL, so each blank is said.
+    where: {
+      OR: [{ validation: null }, { validation: { not: "Yes" } }],
+      enquiry: {
+        emailSentBy: null,
+        AND: [
+          { OR: [{ closureStatus: null }, { closureStatus: { notIn: [SENT_CLOSURE_STATUS, NOT_SENT_CLOSURE_STATUS] } }] },
+          // Frozen = APM Yes and the one-time PDF made (isEnquiryFrozen).
+          { OR: [{ apm: null }, { apm: { not: "Yes" } }, { offerPdfGeneratedAt: null }] },
+        ],
+      },
+    },
+    select: { erpItemCode: true, costRefCode: true, rmItemCode: true },
+  });
+  const m = new Map<string, Usage>();
+  for (const it of items) for (const c of [it.erpItemCode, it.costRefCode, it.rmItemCode]) if (c?.trim()) m.set(c.trim().toUpperCase(), { pending: true });
+  return m;
+}
+
+const ITEM_TYPE: Record<string, string> = { BFV: "BUTTERFLY VALVE", "KNIFE GATE VALVE": "KNIFE GATE VALVE" };
+
+async function actuatorPricer(s: Settings): Promise<{ pricer: ActuatorPricer; error: string | null }> {
+  let master: Awaited<ReturnType<typeof loadActuatorMaster>>;
+  try { master = await loadActuatorMaster(); } catch (e) {
+    const error = `actuator master could not be read: ${e instanceof Error ? e.message : e}`;
+    return { pricer: () => ({ parts: [], pending: [error], flags: [] }), error };
+  }
+  const { rmLookupCodes } = await import("@/lib/actuatorSelect");
+  const rm = await buildRawMaterialsCostMap(rmLookupCodes(master, []));
+  const directMaxDn = num(s, "SLUICE_GEARBOX_ABOVE_DN") ?? undefined;
+  const pricer: ActuatorPricer = (r: RmIn, a: Attrs, extra: number | null) => {
+    const itemType = a.type === "SLUICE VALVE" ? (a.seat === "RESILIENT" ? "SLUICE VALVE-RESILIENT SEATED" : "SLUICE VALVE-METAL SEATED") : ITEM_TYPE[a.type ?? ""];
+    if (!itemType) return { parts: [], pending: [`no actuator mapping for ${a.type}`], flags: [] };
+    const mapKey = deriveMapKey({ itemType, size: a.dn ? String(a.dn) : null, pnRating: a.pn });
+    if (!mapKey) return { parts: [], pending: ["PN not readable from the item name"], flags: [] };
+    const { selection: sel, missing } = selectActuator(
+      { mapKey, actuatorItem: false, qty: 1, text: r.itemNameAuto ?? "", adaptor: extra, assembly: 0, origin: "INDIAN", directMaxDn },
+      master, NO_FREE_STOCK, rm,
+    );
+    const parts = [
+      ...(sel.act ? [{ label: `Actuator ${sel.act.make} ${sel.act.model ?? ""}`.trim(), amount: sel.act.rate }] : []),
+      ...(sel.gb ? [{ label: `Viral gearbox ${sel.gb.model ?? ""}`.trim(), amount: sel.gb.rate }] : []),
+      ...(extra != null ? [{ label: "Adaptor / assembly (est.)", amount: extra }] : []),
+    ];
+    const pending = [...missing, ...parts.filter((p) => p.amount == null).map((p) => `${p.label}: no price`)];
+    return { parts, pending: [...new Set(pending)], flags: sel.flags.map((f) => `Actuator: ${f}`) };
+  };
+  return { pricer, error: null };
+}
+
+// ------------------------------------------------------------------ dry run
+
+export async function runDry(trigger: "MANUAL" | "NIGHTLY", by: string): Promise<{ runId: string; summary: Plan["summary"]; settingsNote: string[] }> {
+  const run = await prisma.productCostRun.create({ data: { mode: "DRY", trigger, by } });
+  try {
+    const s = await loadSettings();
+    const [{ quotes, issues: srcIssues, codeCol }, rms, usage, act] = await Promise.all([loadQuotes(s), loadRms(), loadUsage(), actuatorPricer(s)]);
+    const plan = planProductCost({ quotes, rms, usage, settings: s, pricer: act.pricer });
+    const issues = [...srcIssues, ...(act.error ? [{ source: "ACTUATOR", row: 0, reason: act.error }] : []), ...plan.issues];
+    const settingsNote = [
+      ...(num(s, "USD_INR_RBI") ? [`RBI rate ${s.USD_INR_RBI}${s.USD_INR_RBI_DATE ? ` (${s.USD_INR_RBI_DATE})` : ""}`] : ["RBI rate not set – USD quotes not costed"]),
+      `USD × ${s.USD_MARKUP}`, `New Global −${s.NEW_GLOBAL_DISCOUNT_PCT}%`, `TPAV ×${s.TPAV_DI_AIR_FACTOR}`, `sluice gearbox above DN${s.SLUICE_GEARBOX_ABOVE_DN}`,
+    ];
+    const summary = { ...plan.summary, issues: issues.length };
+    const stored: StoredRun = { rows: plan.rows, writeBacks: plan.writeBacks, issues, cvSheet: { id: cvId(s), tab: s.CV_TAB, codeCol: codeCol == null ? null : colLetter(codeCol) } };
+    await prisma.productCostRun.update({
+      where: { id: run.id },
+      data: { finishedAt: new Date(), usdInrRbi: num(s, "USD_INR_RBI"), summary: { ...summary, settingsNote } as unknown as Prisma.InputJsonObject, rows: stored as unknown as Prisma.InputJsonObject },
+    });
+    return { runId: run.id, summary, settingsNote };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await prisma.productCostRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), error } });
+    throw e;
+  }
+}
+
+export async function getRun(id: string) {
+  const r = await prisma.productCostRun.findUnique({ where: { id } });
+  if (!r) return null;
+  return { ...r, stored: (r.rows ?? { rows: [], writeBacks: [], issues: [] }) as unknown as StoredRun };
+}
+
+export const latestDryRun = () => prisma.productCostRun.findFirst({ where: { mode: "DRY", finishedAt: { not: null } }, orderBy: { startedAt: "desc" }, select: { id: true } });
+
+// ------------------------------------------------------------------ apply
+
+export interface ApplyResult { applyRunId: string; written: number; skipped: { code: string; reason: string }[]; writeBacks: number; writeBackSkipped: { row: number; reason: string }[]; sheetError: string | null }
+
+/** Writes the dry run's CHANGE rows (all, or only `codes`) and its col U write-backs. A row whose cost moved since the dry run, or that left the scope, is skipped. */
+export async function applyRun(dryRunId: string, codes: string[] | null, by: string): Promise<ApplyResult> {
+  const dry = await getRun(dryRunId);
+  if (!dry || dry.mode !== "DRY" || !dry.finishedAt || dry.error) throw new Error("Dry run not found or not finished.");
+  if (dry.appliedAt) throw new Error(`This dry run was already applied (${dry.appliedAt.toISOString().slice(0, 16)} by ${dry.appliedBy}). Run a new dry run.`);
+  const s = await loadSettings();
+  const maxH = num(s, "DRY_RUN_MAX_AGE_HOURS") ?? 24;
+  if (Date.now() - dry.finishedAt.getTime() > maxH * 3600_000) throw new Error(`Dry run is older than ${maxH} h – run a new dry run first.`);
+
+  const want = codes ? new Set(codes) : null;
+  const rows = dry.stored.rows.filter((r) => r.status === "CHANGE" && r.newCost != null && (!want || want.has(r.code)));
+  const current = new Map((await prisma.rawMaterial.findMany({ where: { erpItemCode: { in: rows.map((r) => r.code) } }, select: { id: true, erpItemCode: true, cost: true, usdRateOption: true } })).map((r) => [r.erpItemCode!, r]));
+  const usage = await loadUsage();
+  const skipped: ApplyResult["skipped"] = [];
+  const ops: Prisma.PrismaPromise<unknown>[] = [];
+  for (const r of rows) {
+    const c = current.get(r.code);
+    if (!c) { skipped.push({ code: r.code, reason: "no longer in the Raw Material master" }); continue; }
+    const nowCost = dec(c.cost) && dec(c.cost)! > 0 ? dec(c.cost) : null;
+    if ((nowCost ?? -1) !== (r.oldCost ?? -1) && !(nowCost != null && r.oldCost != null && Math.abs(nowCost - r.oldCost) < 0.005)) { skipped.push({ code: r.code, reason: `cost changed since the dry run (now ${nowCost ?? "blank"})` }); continue; }
+    if (nowCost != null && !usage.get(r.code)?.pending) { skipped.push({ code: r.code, reason: "no longer on a pending docket" }); continue; }
+    const newUsd = r.newUsd != null ? String(r.newUsd) : c.usdRateOption;
+    ops.push(prisma.rawMaterial.update({ where: { id: c.id }, data: { cost: r.newCost!, usdRateOption: newUsd } }));
+    ops.push(prisma.supplierRateHistory.create({ data: { erpItemCode: r.code, oldUsd: usdOf(c.usdRateOption), newUsd: usdOf(newUsd), oldCost: nowCost, newCost: r.newCost, supplier: `Product cost update: ${r.basis}`.slice(0, 500), changedBy: by } }));
+    ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action: "PRODUCT_COST_UPDATE", field: "cost", oldValue: nowCost == null ? null : String(nowCost), newValue: String(r.newCost), by } }));
+    if ((c.usdRateOption ?? null) !== (newUsd ?? null)) ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action: "PRODUCT_COST_UPDATE", field: "usdCost", oldValue: c.usdRateOption, newValue: newUsd, by } }));
+  }
+  if (ops.length) await prisma.$transaction(ops);
+  const written = rows.length - skipped.length;
+
+  // RM code into CONSOLIDATED_VALVES col U: only a blank cell, re-read just before writing.
+  const wb = dry.stored.writeBacks.filter((w) => !want || want.has(w.code));
+  const writeBackSkipped: ApplyResult["writeBackSkipped"] = [];
+  let writeBacks = 0, sheetError: string | null = null;
+  const { id, tab, codeCol } = dry.stored.cvSheet;
+  if (wb.length && codeCol) {
+    try {
+      const sheets = googleSheets({ version: "v4", auth: getOAuthClient() });
+      const res = await sheets.spreadsheets.values.batchGet({ spreadsheetId: id, ranges: wb.map((w) => `'${tab}'!${codeCol}${w.row}`) });
+      const data: { range: string; values: string[][] }[] = [];
+      wb.forEach((w, i) => {
+        const now = String(res.data.valueRanges?.[i]?.values?.[0]?.[0] ?? "").trim();
+        if (now) return void writeBackSkipped.push({ row: w.row, reason: now === w.code ? "already has this code" : `already has ${now}` });
+        data.push({ range: `'${tab}'!${codeCol}${w.row}`, values: [[w.code]] });
+      });
+      if (data.length) {
+        await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "RAW", data } });
+        writeBacks = data.length;
+        await prisma.masterAuditLog.createMany({ data: data.map((d) => ({ master: "CONSOLIDATED_VALVES", recordKey: d.range, action: "RM_CODE_WRITE_BACK", field: "RM CODE", oldValue: null, newValue: d.values[0][0], by })) });
+      }
+    } catch (e) { sheetError = `CONSOLIDATED_VALVES write failed: ${e instanceof Error ? e.message : e}`; }
+  } else if (wb.length) sheetError = "RM CODE column not set in settings – no write-back";
+
+  const applied = await prisma.productCostRun.create({
+    data: { mode: "APPLY", trigger: "MANUAL", by, dryRunId, finishedAt: new Date(), usdInrRbi: dry.usdInrRbi, summary: { written, skipped, writeBacks, writeBackSkipped, sheetError, codes: codes ?? "all" } as unknown as Prisma.InputJsonObject, error: sheetError },
+  });
+  await prisma.productCostRun.update({ where: { id: dryRunId }, data: { appliedAt: new Date(), appliedBy: by } });
+  return { applyRunId: applied.id, written, skipped, writeBacks, writeBackSkipped, sheetError };
+}
+
+// ------------------------------------------------------------------ nightly
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const money = (n: number | null) => (n == null ? "blank" : `₹${Math.round(n).toLocaleString("en-IN")}`);
+
+/** Nightly: a dry run (nothing written) and its flags mailed. */
+export async function runNightly(): Promise<{ runId: string; summary: Plan["summary"]; mailed: boolean; mailError: string | null }> {
+  const { runId, summary, settingsNote } = await runDry("NIGHTLY", "system:nightly");
+  const s = await loadSettings();
+  if (!flag(s, "NIGHTLY_MAIL")) return { runId, summary, mailed: false, mailError: "nightly mail off in settings" };
+  if (!isSmtpConfigured()) return { runId, summary, mailed: false, mailError: "SMTP not configured" };
+  const run = (await getRun(runId))!;
+  const flagged = run.stored.rows.filter((r) => r.flags.length);
+  const base = (process.env.NEXTAUTH_URL ?? process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
+  const lines = flagged.slice(0, 300).map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${money(r.oldCost)}</td><td>${money(r.newCost)}</td><td>${esc(r.flags.join(" · "))}</td></tr>`).join("");
+  const issues = run.stored.issues.slice(0, 100).map((i) => `<li>${esc(i.source)}${i.row ? ` row ${i.row}` : ""}: ${esc(i.reason)}</li>`).join("");
+  const html = `<p>Product cost dry run ${new Date().toISOString().slice(0, 10)} – nothing was changed.</p>
+<p>${summary.changes} cost changes waiting for Apply · ${summary.flagged} flagged · ${summary.noRate} without a rate · ${summary.writeBacks} RM codes for CONSOLIDATED_VALVES · ${summary.issues} sheet rows not used.<br>${esc(settingsNote.join(" · "))}</p>
+${base ? `<p><a href="${base}/raw_material/product_cost?run=${runId}">Open the dry run</a></p>` : ""}
+<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;font-size:12px"><tr><th>RM code</th><th>Item</th><th>Old</th><th>New</th><th>Flags</th></tr>${lines}</table>
+${flagged.length > 300 ? `<p>… ${flagged.length - 300} more on the page.</p>` : ""}${issues ? `<p>Sheet rows not used:</p><ul>${issues}</ul>` : ""}`;
+  const text = `Product cost dry run: ${summary.changes} changes, ${summary.flagged} flagged, ${summary.noRate} without a rate.\n` + flagged.slice(0, 300).map((r) => `${r.code} ${money(r.oldCost)} -> ${money(r.newCost)}: ${r.flags.join("; ")}`).join("\n");
+  const to = s.FLAG_MAIL_TO.split(",").map((x) => x.trim()).filter(Boolean);
+  if (!to.length) return { runId, summary, mailed: false, mailError: "no recipient in settings" };
+  const res = await sendPbgMail({ to, subject: `Product cost dry run – ${summary.flagged} flags, ${summary.changes} changes`, html, text });
+  return { runId, summary, mailed: res.ok, mailError: res.ok ? null : res.error ?? "send failed" };
+}
+
+export { SETTING_DEFS };

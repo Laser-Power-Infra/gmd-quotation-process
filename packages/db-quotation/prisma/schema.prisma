@@ -2117,3 +2117,32 @@ model InvoiceMailThread {
   subject   String?
   createdAt DateTime @default(now())
 }
+
+/// Product cost update (Puja 12-12-2026, lib/productCost): editable factors and source columns. value is text (numbers,
+/// letters, JSON bands); a key missing here falls back to the default in lib/productCost/settings.ts.
+model ProductCostSetting {
+  key       String   @id
+  value     String
+  note      String?
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+/// One dry run (rows = old cost -> new cost with flags) or the apply of one. An apply points at its dry run.
+model ProductCostRun {
+  id          String    @id @default(cuid())
+  mode        String // DRY | APPLY
+  trigger     String // MANUAL | NIGHTLY
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  by          String
+  dryRunId    String?
+  usdInrRbi   Float?
+  summary     Json?
+  rows        Json?
+  error       String?
+  appliedAt   DateTime?
+  appliedBy   String?
+
+  @@index([startedAt])
+}
