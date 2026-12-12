@@ -13,7 +13,7 @@ import { isSmtpConfigured, sendPbgMail } from "@/lib/services/mailer";
 import { getUsdInrRate } from "@/lib/gmd_lib/exchangeRate";
 import { parseAnyDate } from "./sources";
 import type { Attrs } from "./attrs";
-import { type ActuatorPricer, type Issue, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
+import { type ActuatorPricer, type Issue, keptWithRate, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
 import { parseSource } from "./sources";
 import { colLetter, flag, num, SETTING_DEFS, type Settings, validateSetting, withDefaults } from "./settings";
 
@@ -190,7 +190,9 @@ export const latestDryRun = () => prisma.productCostRun.findFirst({ where: { mod
 export interface ApplyResult { applyRunId: string; written: number; skipped: { code: string; reason: string }[]; writeBacks: number; writeBackSkipped: { row: number; reason: string }[]; sheetError: string | null }
 
 /** Writes the dry run's CHANGE rows (all, or only `codes`) and its col U write-backs. A row whose cost moved since the dry run, or that left the scope, is skipped. */
-export async function applyRun(dryRunId: string, codes: string[] | null, by: string): Promise<ApplyResult> {
+// includeKept: Kept rows with a new rate are written too (by choice, outside the pending-docket scope). A ticked Kept row is
+// written because it was ticked. Both are logged as PRODUCT_COST_UPDATE_OUT_OF_SCOPE.
+export async function applyRun(dryRunId: string, codes: string[] | null, by: string, includeKept = false): Promise<ApplyResult> {
   const dry = await getRun(dryRunId);
   if (!dry || dry.mode !== "DRY" || !dry.finishedAt || dry.error) throw new Error("Dry run not found or not finished.");
   if (dry.appliedAt) throw new Error(`This dry run was already applied (${dry.appliedAt.toISOString().slice(0, 16)} by ${dry.appliedBy}). Run a new dry run.`);
@@ -199,7 +201,9 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
   if (Date.now() - dry.finishedAt.getTime() > maxH * 3600_000) throw new Error(`Dry run is older than ${maxH} h – run a new dry run first.`);
 
   const want = codes ? new Set(codes) : null;
-  const rows = dry.stored.rows.filter((r) => r.status === "CHANGE" && r.newCost != null && (!want || want.has(r.code)));
+  const rows = dry.stored.rows.filter((r) => r.newCost != null && (want ? want.has(r.code) && (r.status === "CHANGE" || keptWithRate(r)) : r.status === "CHANGE" || (includeKept && keptWithRate(r))));
+  const outOfScope = new Set(rows.filter((r) => r.status === "KEPT").map((r) => r.code));
+  const allItems = flag(s, "SCOPE_ALL_ITEMS");
   const current = new Map((await prisma.rawMaterial.findMany({ where: { erpItemCode: { in: rows.map((r) => r.code) } }, select: { id: true, erpItemCode: true, cost: true, usdRateOption: true } })).map((r) => [r.erpItemCode!, r]));
   const usage = await loadUsage();
   const skipped: ApplyResult["skipped"] = [];
@@ -209,12 +213,13 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
     if (!c) { skipped.push({ code: r.code, reason: "no longer in the Raw Material master" }); continue; }
     const nowCost = dec(c.cost) && dec(c.cost)! > 0 ? dec(c.cost) : null;
     if ((nowCost ?? -1) !== (r.oldCost ?? -1) && !(nowCost != null && r.oldCost != null && Math.abs(nowCost - r.oldCost) < 0.005)) { skipped.push({ code: r.code, reason: `cost changed since the dry run (now ${nowCost ?? "blank"})` }); continue; }
-    if (nowCost != null && !usage.get(r.code)?.pending) { skipped.push({ code: r.code, reason: "no longer on a pending docket" }); continue; }
+    if (nowCost != null && !allItems && !outOfScope.has(r.code) && !usage.get(r.code)?.pending) { skipped.push({ code: r.code, reason: "no longer on a pending docket" }); continue; }
+    const action = outOfScope.has(r.code) ? "PRODUCT_COST_UPDATE_OUT_OF_SCOPE" : "PRODUCT_COST_UPDATE";
     const newUsd = r.newUsd != null ? String(r.newUsd) : c.usdRateOption;
     ops.push(prisma.rawMaterial.update({ where: { id: c.id }, data: { cost: r.newCost!, usdRateOption: newUsd } }));
     ops.push(prisma.supplierRateHistory.create({ data: { erpItemCode: r.code, oldUsd: usdOf(c.usdRateOption), newUsd: usdOf(newUsd), oldCost: nowCost, newCost: r.newCost, supplier: `Product cost update: ${r.basis}`.slice(0, 500), changedBy: by } }));
-    ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action: "PRODUCT_COST_UPDATE", field: "cost", oldValue: nowCost == null ? null : String(nowCost), newValue: String(r.newCost), by } }));
-    if ((c.usdRateOption ?? null) !== (newUsd ?? null)) ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action: "PRODUCT_COST_UPDATE", field: "usdCost", oldValue: c.usdRateOption, newValue: newUsd, by } }));
+    ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action, field: "cost", oldValue: nowCost == null ? null : String(nowCost), newValue: String(r.newCost), by } }));
+    if ((c.usdRateOption ?? null) !== (newUsd ?? null)) ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action, field: "usdCost", oldValue: c.usdRateOption, newValue: newUsd, by } }));
   }
   if (ops.length) await prisma.$transaction(ops);
   const written = rows.length - skipped.length;
@@ -243,7 +248,7 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
   } else if (wb.length) sheetError = "RM CODE column not set in settings – no write-back";
 
   const applied = await prisma.productCostRun.create({
-    data: { mode: "APPLY", trigger: "MANUAL", by, dryRunId, finishedAt: new Date(), usdInrRbi: dry.usdInrRbi, summary: { written, skipped, writeBacks, writeBackSkipped, sheetError, codes: codes ?? "all" } as unknown as Prisma.InputJsonObject, error: sheetError },
+    data: { mode: "APPLY", trigger: "MANUAL", by, dryRunId, finishedAt: new Date(), usdInrRbi: dry.usdInrRbi, summary: { written, outOfScope: outOfScope.size, skipped, writeBacks, writeBackSkipped, sheetError, codes: codes ?? (includeKept ? "all incl. kept" : "all") } as unknown as Prisma.InputJsonObject, error: sheetError },
   });
   await prisma.productCostRun.update({ where: { id: dryRunId }, data: { appliedAt: new Date(), appliedBy: by } });
   return { applyRunId: applied.id, written, skipped, writeBacks, writeBackSkipped, sheetError };

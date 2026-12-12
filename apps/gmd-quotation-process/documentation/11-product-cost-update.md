@@ -14,7 +14,7 @@
 | TPAV in CS | DI air valve × `TPAV_DI_AIR_FACTOR` (1.5) + CS sluice valve, same size (and PN when both state one). |
 | Actuated | Valve (same item without actuator) + actuator at the master price (new wiring diagram – old-stock actuators are never picked) + Viral gearbox + adaptor / assembly estimate (`ADAPTOR_ASSEMBLY_BANDS`). Sluice / RS / knife gate get a gearbox only above `SLUICE_GEARBOX_ABOVE_DN` (300); BFVs always. Same selection code as docket actuator pricing (`lib/actuatorSelect.ts`). |
 | Size order | Same item, smaller size never costs more than a bigger one: the smaller is scaled down (bigger × DN ratio) and flagged. |
-| Scope | Only RM items with a blank cost or used on a pending docket (offer not sent, not frozen) line that is not validated. Everything else is listed as "Kept" and never written. |
+| Scope | Only RM items with a blank cost or used on a pending docket (offer not sent, not frozen) line that is not validated; the rest is listed as "Kept". Kept items with a new rate can be written on purpose: tick them, "Apply incl. kept", or setting `SCOPE_ALL_ITEMS` = 1 (every run, nightly included). Those writes are logged as `PRODUCT_COST_UPDATE_OUT_OF_SCOPE`. Docket lines themselves are never touched. |
 | Writes (Apply only) | `RawMaterial.cost` / `usdRateOption`, the RM code into CONSOLIDATED_VALVES col U (blank cells only, re-read first), and an audit row for each change (`SupplierRateHistory` + `MasterAuditLog`, master `RAW_MATERIAL` / `CONSOLIDATED_VALVES`). |
 | Not touched | VA % and quotation rates (separate step). Docket lines themselves. |
 

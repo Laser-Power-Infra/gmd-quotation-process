@@ -5,6 +5,7 @@ export interface SettingDef { key: string; label: string; def: string; kind: "nu
 
 export const SETTING_DEFS: SettingDef[] = [
   { key: "AUTO_APPLY", label: "Apply automatically every night (1 = on)", def: "1", kind: "flag", help: "1 = the nightly run writes its changes itself (same rules and scope as the Apply button) and mails what it changed. 0 = dry run only, Apply by hand." },
+  { key: "SCOPE_ALL_ITEMS", label: "Update all items, not only pending dockets (1 = on)", def: "0", kind: "flag", help: "0 = only blank costs and items on pending (unsent, not validated) docket lines change; the rest is listed as Kept. 1 = every item with a new rate changes, Kept ones included – also in the nightly automatic apply. Docket lines themselves are never touched." },
   { key: "USD_INR_RBI", label: "USD / INR – RBI reference rate (optional)", def: "", kind: "number", help: "Typed RBI reference rate. Used while its date is within the days below; otherwise each run takes the live USD/INR rate itself (flagged as live, not RBI)." },
   { key: "USD_INR_RBI_DATE", label: "RBI rate date", def: "", kind: "text", help: "Date of the typed RBI rate (dd-mm-yyyy)." },
   { key: "USD_RBI_MAX_AGE_DAYS", label: "Typed RBI rate valid for (days)", def: "3", kind: "number", help: "After this the live rate is used, so nothing waits for a typed rate." },

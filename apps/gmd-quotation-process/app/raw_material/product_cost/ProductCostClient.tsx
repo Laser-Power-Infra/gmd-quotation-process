@@ -6,7 +6,7 @@ import { DataTable } from "@gmd/ui/components/data-table/DataTable";
 import { Pagination } from "@gmd/ui/components/data-table/Pagination";
 import type { DataColumn, TableSort } from "@gmd/ui/components/data-table/types";
 import type { ApplyResult } from "@/lib/productCost/run";
-import type { PlanRow } from "@/lib/productCost/engine";
+import { keptWithRate, type PlanRow } from "@/lib/productCost/engine";
 import type { SettingDef } from "@/lib/productCost/settings";
 import { applyDryRun, getSettings, listRuns, loadRows, startDryRun, updateSettings, type RowFilter, type RowsPage, type RunHead } from "./actions";
 
@@ -55,13 +55,17 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
     setMsg({ kind: "ok", text: "Dry run finished. Nothing was changed – check the list, then Apply." });
   });
 
-  const apply = () => {
+  // mode: "ticked" = only the ticked rows (Will change and / or Kept); "change" = all Will change; "withKept" = Will change + Kept with a new rate.
+  const apply = (mode: "ticked" | "change" | "withKept") => {
     if (!data) return;
-    const codes = picked.size ? [...picked] : null;
-    const n = codes ? codes.length : data.counts.CHANGE;
-    if (!window.confirm(`Write ${n} cost change(s) to the Raw Material page${data.writeBacks ? ` and up to ${data.writeBacks} RM code(s) into CONSOLIDATED_VALVES column U` : ""}?`)) return;
+    const codes = mode === "ticked" ? [...picked] : null;
+    const keptTicked = mode === "ticked" ? data.rows.filter((r) => picked.has(r.code) && r.status === "KEPT").length : 0;
+    const n = mode === "ticked" ? picked.size : mode === "change" ? data.counts.CHANGE : data.counts.CHANGE + data.keptWithRate;
+    const kept = mode === "withKept" ? data.keptWithRate : keptTicked;
+    const warn = kept ? `\n\n${kept} of them are Kept items (cost on file, not on a pending docket). They will be changed too and logged as out of scope.` : "";
+    if (!window.confirm(`Write ${n} cost change(s) to the Raw Material page${data.writeBacks ? ` and up to ${data.writeBacks} RM code(s) into CONSOLIDATED_VALVES column U` : ""}?${warn}`)) return;
     start(async () => {
-      const r = await applyDryRun(data.head.id, codes);
+      const r = await applyDryRun(data.head.id, codes, mode === "withKept");
       if (!r.success) return setMsg({ kind: "err", text: r.error });
       setApplied(r.data); setPicked(new Set());
       setMsg({ kind: r.data.sheetError ? "err" : "ok", text: `Applied: ${r.data.written} cost(s) written, ${r.data.skipped.length} skipped, ${r.data.writeBacks} RM code(s) written to the sheet.${r.data.sheetError ? ` ${r.data.sheetError}` : ""}` });
@@ -74,12 +78,12 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
   const maxAge = data?.maxAgeHours ?? 24;
   const stale = head?.ageHours != null && head.ageHours > maxAge;
   const canPick = !!head && head.mode === "DRY" && !head.appliedAt;
-  const canApply = canPick && !head?.error && (data?.counts.CHANGE ?? 0) > 0;
+  const canApply = canPick && !head?.error && !stale;
 
   const columns = useMemo<DataColumn<PlanRow>[]>(() => [
     {
       key: "pick", label: "", kind: "boolean", width: 40,
-      render: (r) => r.status === "CHANGE" && canPick ? (
+      render: (r) => (r.status === "CHANGE" || keptWithRate(r)) && canPick ? (
         <input type="checkbox" aria-label={`Tick ${r.code}`} checked={picked.has(r.code)} onClick={(e) => e.stopPropagation()}
           onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(r.code); else n.delete(r.code); return n; })} />
       ) : null,
@@ -149,9 +153,16 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={busy} onClick={dryRun}>Run dry run</Button>
-              <Button size="sm" variant="outline" disabled={busy || !canApply || stale} onClick={apply}>
-                Apply {picked.size ? `${picked.size} ticked` : `all ${data?.counts.CHANGE ?? 0}`} change(s)
+              <Button size="sm" variant="outline" disabled={busy || !canApply || !data?.counts.CHANGE} onClick={() => apply("change")}>
+                Apply {data?.counts.CHANGE ?? 0} “Will change”
               </Button>
+              <Button size="sm" variant="outline" disabled={busy || !canApply || !data?.keptWithRate} onClick={() => apply("withKept")} title="Also changes Kept items that have a new rate (cost on file, not on a pending docket)">
+                Apply incl. kept ({(data?.counts.CHANGE ?? 0) + (data?.keptWithRate ?? 0)})
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy || !canApply || !picked.size} onClick={() => apply("ticked")}>
+                Apply {picked.size} ticked
+              </Button>
+              {picked.size > 0 && <button className="text-xs underline text-muted-foreground" onClick={() => setPicked(new Set())}>clear ticks</button>}
               {head && (
                 <span className="text-muted-foreground">
                   {head.trigger === "NIGHTLY" ? "Nightly" : "Manual"} dry run {when(head.finishedAt)} by {head.by}

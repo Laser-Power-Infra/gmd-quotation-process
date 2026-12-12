@@ -75,10 +75,15 @@ export function chooseQuote(qs: Priced[]): { q: Priced; flags: string[] } | null
   return { q: low, flags: [`${latest.supplier || "Supplier"} quoted higher (${inr(latest.inr)} on ${day(latest.date)}, ${latest.source} row ${latest.row}) than before – earlier lower ${inr(low.inr)} (${day(low.date)}) kept`] };
 }
 
+/** A Kept row that has a different new cost: may be applied on purpose (tick, "incl. kept", or SCOPE_ALL_ITEMS). */
+export const keptWithRate = (r: PlanRow) => r.status === "KEPT" && r.newCost != null && r.reason !== "same cost";
+
 export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer }): Plan {
   const { quotes, rms, usage, settings: s, pricer } = input;
   const issues: Issue[] = [];
   const writeBacks: WriteBack[] = [];
+  const allItems = flag(s, "SCOPE_ALL_ITEMS");
+  const inScopeOf = (r: RmIn) => allItems || r.cost == null || !!usage.get(r.code)?.pending;
   const byCode = new Map(rms.map((r) => [r.code, r]));
   const attrs = new Map(rms.map((r) => [r.code, rmAttrs(r)]));
   const whole = rms.filter((r) => !isComponentRow(r) && matchable(attrs.get(r.code)!));
@@ -174,7 +179,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
         if (floor && dn < floor.dn && c > floor.cost + 0.005) {
           const scaled = r2(floor.cost * dn / floor.dn);
           const msg = `Size order: DN${dn} ${inr(c)} is above DN${floor.dn} ${floor.code} ${inr(floor.cost)}`;
-          const mayWrite = byCode.get(r.code)!.cost == null || usage.get(r.code)?.pending;
+          const mayWrite = inScopeOf(byCode.get(r.code)!);
           if (mayWrite) {
             next.set(r.code, { cost: scaled, usd: null, basis: `${n?.basis ?? "cost on file"} → scaled to DN${floor.dn} × ${dn}/${floor.dn}`, flags: [...(n?.flags ?? []), `${msg} – scaled down to ${inr(scaled)}`] });
             floor = { code: r.code, dn, cost: scaled };
@@ -194,7 +199,7 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
   for (const r of rms) {
     const n = next.get(r.code);
     const name = r.itemNameAuto || r.itemNameDerived || "";
-    const inScope = r.cost == null || !!usage.get(r.code)?.pending;
+    const inScope = inScopeOf(r);
     if (!n) {
       if (r.cost == null && whole.includes(r)) rows.push({ code: r.code, name, oldCost: null, newCost: null, oldUsd: r.usd, newUsd: null, basis: "", flags: ["No rate in CONSOLIDATED_VALVES / Tina's list"], status: "NO_RATE", reason: null });
       continue;

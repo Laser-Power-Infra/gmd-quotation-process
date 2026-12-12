@@ -2,7 +2,7 @@
 import { loginRequired, requireAccess } from "@/lib/access";
 import { masterUser } from "@/lib/masterUser";
 import { applyRun, getRun, latestDryRun, loadSettings, runDry, saveSettings, SETTING_DEFS, type ApplyResult } from "@/lib/productCost/run";
-import type { Issue, PlanRow } from "@/lib/productCost/engine";
+import { keptWithRate, type Issue, type PlanRow } from "@/lib/productCost/engine";
 import { prisma } from "@/lib/prisma";
 
 type Result<T> = { success: true; data: T } | { success: false; error: string };
@@ -16,7 +16,7 @@ export interface RunHead {
   id: string; mode: string; trigger: string; by: string; startedAt: string; finishedAt: string | null; error: string | null;
   appliedAt: string | null; appliedBy: string | null; summary: Record<string, unknown> | null; ageHours: number | null;
 }
-export interface RowsPage { head: RunHead; rows: PlanRow[]; total: number; page: number; pageSize: number; counts: Record<RowFilter, number>; issues: Issue[]; writeBacks: number; maxAgeHours: number }
+export interface RowsPage { head: RunHead; rows: PlanRow[]; total: number; page: number; pageSize: number; counts: Record<RowFilter, number>; issues: Issue[]; writeBacks: number; maxAgeHours: number; keptWithRate: number }
 
 const PAGE = 100;
 const head = (r: NonNullable<Awaited<ReturnType<typeof getRun>>>): RunHead => ({
@@ -40,6 +40,7 @@ export async function loadRows(runId: string | null, filter: RowFilter, q: strin
     const match = (x: PlanRow, f: RowFilter) => f === "ALL" || (f === "FLAGGED" ? x.flags.length > 0 : x.status === f);
     const needle = q.trim().toLowerCase();
     const rows = all.filter((x) => match(x, filter) && (!needle || `${x.code} ${x.name} ${x.basis} ${x.flags.join(" ")}`.toLowerCase().includes(needle)));
+    const keptWithRateCount = all.filter(keptWithRate).length;
     const counts = Object.fromEntries((["CHANGE", "KEPT", "NO_RATE", "FLAGGED", "ALL"] as RowFilter[]).map((f) => [f, all.filter((x) => match(x, f)).length])) as Record<RowFilter, number>;
     if (sort && SORTABLE.has(sort.key)) {
       const k = sort.key as keyof PlanRow, m = sort.dir === "asc" ? 1 : -1;
@@ -52,7 +53,7 @@ export async function loadRows(runId: string | null, filter: RowFilter, q: strin
     const size = [25, 50, 100, 200, 500].includes(pageSize) ? pageSize : PAGE;
     const p = Math.max(0, page);
     const maxAgeHours = Number((await loadSettings()).DRY_RUN_MAX_AGE_HOURS) || 24;
-    return { head: head(r), rows: rows.slice(p * size, (p + 1) * size), total: rows.length, page: p, pageSize: size, counts, issues: r.stored.issues ?? [], writeBacks: r.stored.writeBacks?.length ?? 0, maxAgeHours };
+    return { head: head(r), rows: rows.slice(p * size, (p + 1) * size), total: rows.length, page: p, pageSize: size, counts, issues: r.stored.issues ?? [], writeBacks: r.stored.writeBacks?.length ?? 0, maxAgeHours, keptWithRate: keptWithRateCount };
   });
 }
 
@@ -68,11 +69,11 @@ export async function startDryRun(): Promise<Result<{ runId: string }>> {
   return guarded(async () => { await requireAccess(); return { runId: (await runDry("MANUAL", await masterUser())).runId }; });
 }
 
-export async function applyDryRun(runId: string, codes: string[] | null): Promise<Result<ApplyResult>> {
+export async function applyDryRun(runId: string, codes: string[] | null, includeKept = false): Promise<Result<ApplyResult>> {
   // Writes the master: a signed-in user even on the open LAN server (the audit log names them).
   const denied = await loginRequired();
   if (denied) return denied;
-  return guarded(async () => { await requireAccess(); return applyRun(runId, codes && codes.length ? codes : null, await masterUser()); });
+  return guarded(async () => { await requireAccess(); return applyRun(runId, codes && codes.length ? codes : null, await masterUser(), includeKept); });
 }
 
 export async function getSettings(): Promise<Result<{ defs: typeof SETTING_DEFS; values: Record<string, string> }>> {

@@ -131,3 +131,14 @@ test('RM attributes come from the L-columns first', () => {
   const a = rmAttrs({ itemNameAuto: 'VALVE 8 INCH', l2ValveType: 'SLUICE VALVE', l3Dia: '200', l5Material: 'DI', l6Std: 'IS 14846' })
   assert.deepEqual([a.type, a.dn, a.moc, a.std], ['SLUICE VALVE', 200, 'DI', 'IS 14846'])
 })
+
+test('Kept items: listed with their new rate, and changed when SCOPE_ALL_ITEMS is on', async () => {
+  const { keptWithRate } = await import('../lib/productCost/engine.js')
+  const rms = [rm('RSV000200', 'B', 500)]
+  const kept = plan([q({ code: 'RSV000200' })], rms)
+  assert.equal(row(kept, 'RSV000200')!.status, 'KEPT'); assert.ok(keptWithRate(row(kept, 'RSV000200')!))
+  const all = plan([q({ code: 'RSV000200' })], rms, { s: { SCOPE_ALL_ITEMS: '1' } })
+  assert.equal(row(all, 'RSV000200')!.status, 'CHANGE')
+  const same = plan([q({ code: 'RSV000200', rate: 500 })], rms)
+  assert.equal(row(same, 'RSV000200'), undefined) // same cost: not listed, nothing to apply
+})
