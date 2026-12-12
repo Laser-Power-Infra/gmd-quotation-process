@@ -8,7 +8,7 @@ import type { DataColumn, TableSort } from "@gmd/ui/components/data-table/types"
 import type { ApplyResult } from "@/lib/productCost/run";
 import { keptWithRate, type PlanRow } from "@/lib/productCost/engine";
 import type { SettingDef } from "@/lib/productCost/settings";
-import { applyDryRun, getSettings, listRuns, loadRows, startDryRun, updateSettings, type RowFilter, type RowsPage, type RunHead } from "./actions";
+import { applyDryRun, syncQuotationLines, getSettings, listRuns, loadRows, startDryRun, updateSettings, type RowFilter, type RowsPage, type RunHead } from "./actions";
 
 const money = (n: number | null) => (n == null ? "–" : `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 const when = (s: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "–");
@@ -34,6 +34,17 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
   const [selected, setSelected] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [applied, setApplied] = useState<ApplyResult | null>(null);
+  const [lineSync, setLineSync] = useState<ApplyResult["lines"] | null>(null);
+  const lineText = (l: ApplyResult["lines"]) => `${l.updated} quotation line(s) updated${l.left.length ? `, ${l.left.length} left (typed by hand)` : ""}${l.failed.length ? `, ${l.failed.length} failed` : ""}`;
+  const syncLines = () => {
+    if (!window.confirm("Put the applied product costs on the quotation lines of pending dockets (offer not sent, not frozen, line not validated) that still carry the old cost? The line's rate is recalculated as usual.")) return;
+    start(async () => {
+      const r = await syncQuotationLines();
+      if (!r.success) return setMsg({ kind: "err", text: r.error });
+      setLineSync(r.data);
+      setMsg({ kind: r.data.failed.length ? "err" : "ok", text: `Quotation lines (${r.data.codes} RM codes): ${lineText(r.data)}.` });
+    });
+  };
   const [tab, setTab] = useState<"run" | "settings" | "history">("run");
   const [busy, start] = useTransition();
   const refresh = useCallback(() => {
@@ -66,8 +77,8 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
     start(async () => {
       const r = await applyDryRun(data.head.id, codes, mode === "withKept");
       if (!r.success) return setMsg({ kind: "err", text: r.error });
-      setApplied(r.data); setPicked(new Set());
-      setMsg({ kind: r.data.sheetError ? "err" : "ok", text: `Applied: ${r.data.written} cost(s) written, ${r.data.skipped.length} skipped, ${r.data.writeBacks} RM code(s) written to the sheet.${r.data.sheetError ? ` ${r.data.sheetError}` : ""}` });
+      setApplied(r.data); setLineSync(r.data.lines); setPicked(new Set());
+      setMsg({ kind: r.data.sheetError ? "err" : "ok", text: `Applied: ${r.data.written} cost(s) written, ${r.data.skipped.length} skipped, ${r.data.writeBacks} RM code(s) written to the sheet, ${lineText(r.data.lines)}.${r.data.sheetError ? ` ${r.data.sheetError}` : ""}` });
       refresh();
     });
   };
@@ -162,6 +173,7 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
                 Apply {picked.size} ticked
               </Button>
               {picked.size > 0 && <button className="text-xs underline text-muted-foreground" onClick={() => setPicked(new Set())}>clear ticks</button>}
+              <button className="ml-auto h-8 rounded-md border border-border px-3 text-xs disabled:opacity-50" disabled={busy} onClick={syncLines} title="Applied costs onto pending quotation lines (done by Apply too)">Update quotation lines</button>
               {head && (
                 <span className="text-muted-foreground">
                   {head.trigger === "NIGHTLY" ? "Nightly" : "Manual"} dry run {when(head.finishedAt)} by {head.by}
@@ -184,6 +196,10 @@ export default function ProductCostClient({ initialRunId }: { initialRunId: stri
             {applied && applied.skipped.length > 0 && (
               <details className="rounded-md border border-border px-2 py-1 text-xs"><summary>{applied.skipped.length} skipped on Apply</summary>
                 <ul className="mt-1 max-h-32 overflow-auto list-disc pl-5">{applied.skipped.map((x) => <li key={x.code}>{x.code}: {x.reason}</li>)}</ul></details>
+            )}
+            {lineSync && lineSync.left.length + lineSync.failed.length > 0 && (
+              <details className="rounded-md border border-border px-2 py-1 text-xs"><summary>Quotation lines not changed: {lineSync.left.length} typed by hand, {lineSync.failed.length} failed</summary>
+                <ul className="mt-1 max-h-32 overflow-auto list-disc pl-5">{[...lineSync.failed, ...lineSync.left].map((x, i) => <li key={i}>{x.docket ?? "–"} · {x.code} · {x.itemName}: {x.reason}</li>)}</ul></details>
             )}
             {data && data.issues.length > 0 && (
               <details className="rounded-md border border-border px-2 py-1 text-xs">

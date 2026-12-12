@@ -16,9 +16,10 @@
 | TPAV in CS | DI air valve × `TPAV_DI_AIR_FACTOR` (1.5) + CS sluice valve, same size (and PN when both state one). |
 | Actuated | Valve (same item without actuator) + actuator at the master price (new wiring diagram – old-stock actuators are never picked) + Viral gearbox + adaptor / assembly estimate (`ADAPTOR_ASSEMBLY_BANDS`). Sluice / RS / knife gate get a gearbox only above `SLUICE_GEARBOX_ABOVE_DN` (300); BFVs always. Same selection code as docket actuator pricing (`lib/actuatorSelect.ts`). |
 | Size order | Same item, smaller size never costs more than a bigger one: the smaller is scaled down (bigger × DN ratio) and flagged. |
-| Scope | Only RM items with a blank cost or used on a pending docket (offer not sent, not frozen) line that is not validated; the rest is listed as "Kept". Kept items with a new rate can be written on purpose: tick them, "Apply incl. kept", or setting `SCOPE_ALL_ITEMS` = 1 (every run, nightly included). Those writes are logged as `PRODUCT_COST_UPDATE_OUT_OF_SCOPE`. Docket lines themselves are never touched. |
+| Scope | Only RM items with a blank cost or used on a pending docket (offer not sent, not frozen) line that is not validated; the rest is listed as "Kept". Kept items with a new rate can be written on purpose: tick them, "Apply incl. kept", or setting `SCOPE_ALL_ITEMS` = 1 (every run, nightly included). Those writes are logged as `PRODUCT_COST_UPDATE_OUT_OF_SCOPE`. |
 | Writes (Apply only) | `RawMaterial.cost` / `usdRateOption`, the RM code into CONSOLIDATED_VALVES col U (blank cells only, re-read first), and an audit row for each change (`SupplierRateHistory` + `MasterAuditLog`, master `RAW_MATERIAL` / `CONSOLIDATED_VALVES`). |
-| Not touched | VA % and quotation rates (separate step). Docket lines themselves. |
+| Quotation lines | After Apply (and "Update quotation lines" for earlier Applies) the new cost goes onto the product cost of pending docket lines (offer not sent, not frozen, line not validated) linked by `rmItemCode`, or `costRefCode` when the line has no BOM ID – only when the line is blank or still carries the old RM cost; a different figure (typed by hand) is left and listed. Actuated lines: bare valve cost updated and the actuator total re-priced. The line rate is recalculated as on any product cost change. Audit: MasterAuditLog master `QUOTATION_LINE`, action `PRODUCT_COST_FROM_RM`. Code `lib/productCost/quotationLines.ts`. |
+| Not touched | VA % and validated / sent / frozen lines. |
 
 ## Screen
 

@@ -193,3 +193,20 @@ test('reviewed price sheet (PRODUCT_COST_12DEC layout): every reviewed cost is W
   assert.equal(row(p, 'RKE010002')!.status, 'CHANGE'); assert.match(row(p, 'RKE010002')!.flags.join(' '), /Check: DI rate/)
   assert.equal(row(p, 'RCC010050'), undefined) // same cost as on file: nothing to change
 })
+
+test('quotation lines: follow rmItemCode / costRefCode; blank or old RM cost -> new cost; typed by hand left; CF child skipped; actuated uses the bare valve cost', async () => {
+  const { planLineUpdates } = await import('../lib/productCost/quotationLines.js')
+  const L = (id: string, o: Record<string, unknown>) => ({ id, docket: 'D1', itemName: id, bomId: 'B1', costRefCode: null, rmItemCode: null, parentItemId: null, productCost: null, bareValveCost: null, actuatorTotal: null, actuated: false, ...o })
+  const lines = [
+    L('old', { rmItemCode: 'RSD110017', productCost: 7000 }),
+    L('blank', { rmItemCode: 'RSD110017' }),
+    L('hand', { rmItemCode: 'RSD110017', productCost: 6500 }),
+    L('ref', { bomId: null, costRefCode: 'rcc010031', productCost: 65000 }),
+    L('cf', { rmItemCode: 'RSD110017', productCost: 7000, parentItemId: 'old' }),
+    L('act', { rmItemCode: 'RSD110017', productCost: 90000, bareValveCost: 7000, actuatorTotal: 90000, actuated: true }),
+    L('other', { rmItemCode: 'RZZ999999', productCost: 1 }),
+  ]
+  const p = planLineUpdates(lines as never, [{ code: 'RSD110017', oldCost: 7000, newCost: 7576 }, { code: 'RCC010031', oldCost: 65000, newCost: 70000 }])
+  assert.deepEqual(p.map((x) => [x.id, x.action, x.newCost]), [['old', 'UPDATE', 7576], ['blank', 'UPDATE', 7576], ['hand', 'LEFT', 7576], ['ref', 'UPDATE', 70000], ['act', 'UPDATE', 7576]])
+  assert.equal(p.find((x) => x.id === 'act')!.actuated, true)
+})

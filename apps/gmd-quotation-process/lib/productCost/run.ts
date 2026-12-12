@@ -16,6 +16,9 @@ import type { Attrs } from "./attrs";
 import { type ActuatorPricer, type Issue, keptWithRate, type Plan, type PlanRow, planProductCost, type RawQuote, type RmIn, type Usage, type WriteBack } from "./engine";
 import { parseSource } from "./sources";
 import { parseReviewValues, type ReviewPrice } from "./review";
+import { type CostChange, type LinePlan, planLineUpdates } from "./quotationLines";
+import { isActuatorCandidate } from "@/lib/actuatorCost";
+import { recalculateItem } from "@/lib/costCalculator";
 import { colLetter, flag, num, SETTING_DEFS, type Settings, validateSetting, withDefaults } from "./settings";
 
 const GMD_CLIENTS_WISE = "1sf-uCfCSAUovNAWJSiSyojTPFvUSzmp23keF0ymkjIE"; // same default as scripts/sync-valve-cost-from-sheet.ts
@@ -103,20 +106,23 @@ async function loadBomCodes(): Promise<Set<string>> {
 }
 
 /** RM codes on a pending docket (offer not sent, not frozen) line that is not validated. */
+/** Lines of pending dockets (offer not sent, not frozen) that are not validated. */
+const PENDING_LINE_WHERE: Prisma.EnquiryItemWhereInput = {
+  // Blank-safe on purpose: a NOT / not-in on a nullable column also drops the NULL rows in SQL, so each blank is said.
+  OR: [{ validation: null }, { validation: { not: "Yes" } }],
+  enquiry: {
+    emailSentBy: null,
+    AND: [
+      { OR: [{ closureStatus: null }, { closureStatus: { notIn: [SENT_CLOSURE_STATUS, NOT_SENT_CLOSURE_STATUS] } }] },
+      // Frozen = APM Yes and the one-time PDF made (isEnquiryFrozen).
+      { OR: [{ apm: null }, { apm: { not: "Yes" } }, { offerPdfGeneratedAt: null }] },
+    ],
+  },
+};
+
 async function loadUsage(): Promise<Map<string, Usage>> {
   const items = await prisma.enquiryItem.findMany({
-    // Blank-safe on purpose: a NOT / not-in on a nullable column also drops the NULL rows in SQL, so each blank is said.
-    where: {
-      OR: [{ validation: null }, { validation: { not: "Yes" } }],
-      enquiry: {
-        emailSentBy: null,
-        AND: [
-          { OR: [{ closureStatus: null }, { closureStatus: { notIn: [SENT_CLOSURE_STATUS, NOT_SENT_CLOSURE_STATUS] } }] },
-          // Frozen = APM Yes and the one-time PDF made (isEnquiryFrozen).
-          { OR: [{ apm: null }, { apm: { not: "Yes" } }, { offerPdfGeneratedAt: null }] },
-        ],
-      },
-    },
+    where: PENDING_LINE_WHERE,
     select: { erpItemCode: true, costRefCode: true, rmItemCode: true },
   });
   const m = new Map<string, Usage>();
@@ -211,7 +217,7 @@ export const latestDryRun = () => prisma.productCostRun.findFirst({ where: { mod
 
 // ------------------------------------------------------------------ apply
 
-export interface ApplyResult { applyRunId: string; written: number; skipped: { code: string; reason: string }[]; writeBacks: number; writeBackSkipped: { row: number; reason: string }[]; sheetError: string | null }
+export interface ApplyResult { applyRunId: string; written: number; skipped: { code: string; reason: string }[]; writeBacks: number; writeBackSkipped: { row: number; reason: string }[]; sheetError: string | null; lines: LineSyncResult }
 
 /** Writes the dry run's CHANGE rows (all, or only `codes`) and its col U write-backs. A row whose cost moved since the dry run, or that left the scope, is skipped. */
 // includeKept: Kept rows with a new rate are written too (by choice, outside the pending-docket scope). A ticked Kept row is
@@ -232,6 +238,7 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
   const usage = await loadUsage();
   const skipped: ApplyResult["skipped"] = [];
   const ops: Prisma.PrismaPromise<unknown>[] = [];
+  const changes: CostChange[] = [];
   for (const r of rows) {
     const c = current.get(r.code);
     if (!c) { skipped.push({ code: r.code, reason: "no longer in the Raw Material master" }); continue; }
@@ -241,12 +248,16 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
     const action = outOfScope.has(r.code) ? "PRODUCT_COST_UPDATE_OUT_OF_SCOPE" : r.reviewed ? "PRODUCT_COST_UPDATE_REVIEWED" : "PRODUCT_COST_UPDATE";
     const newUsd = r.newUsd != null ? String(r.newUsd) : c.usdRateOption;
     ops.push(prisma.rawMaterial.update({ where: { id: c.id }, data: { cost: r.newCost!, usdRateOption: newUsd } }));
+    changes.push({ code: r.code, oldCost: nowCost, newCost: r.newCost! });
     ops.push(prisma.supplierRateHistory.create({ data: { erpItemCode: r.code, oldUsd: usdOf(c.usdRateOption), newUsd: usdOf(newUsd), oldCost: nowCost, newCost: r.newCost, supplier: `Product cost update: ${r.basis}`.slice(0, 500), changedBy: by } }));
     ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action, field: "cost", oldValue: nowCost == null ? null : String(nowCost), newValue: String(r.newCost), by } }));
     if ((c.usdRateOption ?? null) !== (newUsd ?? null)) ops.push(prisma.masterAuditLog.create({ data: { master: AUDIT_MASTER, recordKey: r.code, action, field: "usdCost", oldValue: c.usdRateOption, newValue: newUsd, by } }));
   }
   if (ops.length) await prisma.$transaction(ops);
   const written = rows.length - skipped.length;
+  // The new costs onto the pending quotation lines that took the old RM cost.
+  let lines: LineSyncResult;
+  try { lines = await pushToQuotationLines(changes, by); } catch (e) { lines = { updated: 0, left: [], failed: [{ code: "", docket: null, itemName: "", reason: e instanceof Error ? e.message : String(e) }] }; }
 
   // RM code into CONSOLIDATED_VALVES col U: only a blank cell, re-read just before writing.
   const wb = dry.stored.writeBacks.filter((w) => !want || want.has(w.code));
@@ -272,10 +283,72 @@ export async function applyRun(dryRunId: string, codes: string[] | null, by: str
   } else if (wb.length) sheetError = "RM CODE column not set in settings – no write-back";
 
   const applied = await prisma.productCostRun.create({
-    data: { mode: "APPLY", trigger: "MANUAL", by, dryRunId, finishedAt: new Date(), usdInrRbi: dry.usdInrRbi, summary: { written, outOfScope: outOfScope.size, skipped, writeBacks, writeBackSkipped, sheetError, codes: codes ?? (includeKept ? "all incl. kept" : "all") } as unknown as Prisma.InputJsonObject, error: sheetError },
+    data: { mode: "APPLY", trigger: "MANUAL", by, dryRunId, finishedAt: new Date(), usdInrRbi: dry.usdInrRbi, summary: { written, outOfScope: outOfScope.size, skipped, lines, writeBacks, writeBackSkipped, sheetError, codes: codes ?? (includeKept ? "all incl. kept" : "all") } as unknown as Prisma.InputJsonObject, error: sheetError },
   });
   await prisma.productCostRun.update({ where: { id: dryRunId }, data: { appliedAt: new Date(), appliedBy: by } });
-  return { applyRunId: applied.id, written, skipped, writeBacks, writeBackSkipped, sheetError };
+  return { applyRunId: applied.id, written, skipped, writeBacks, writeBackSkipped, sheetError, lines };
+}
+
+// ------------------------------------------------------------------ quotation lines
+
+export interface LineSyncResult { updated: number; left: { code: string; docket: string | null; itemName: string; reason: string }[]; failed: { code: string; docket: string | null; itemName: string; reason: string }[] }
+const LINE_AUDIT_MASTER = "QUOTATION_LINE";
+
+/** Product cost of the pending, not validated quotation lines of these RM codes (rules in quotationLines.ts). Audited per line. */
+export async function pushToQuotationLines(changes: CostChange[], by: string): Promise<LineSyncResult> {
+  const out: LineSyncResult = { updated: 0, left: [], failed: [] };
+  if (!changes.length) return out;
+  const codes = [...new Set(changes.map((c) => c.code.trim().toUpperCase()))];
+  const rows = await prisma.enquiryItem.findMany({
+    where: { AND: [PENDING_LINE_WHERE, { OR: [{ rmItemCode: { in: codes } }, { costRefCode: { in: codes } }] }] },
+    select: { id: true, itemName: true, bomId: true, costRefCode: true, rmItemCode: true, parentItemId: true, productCost: true, bareValveCost: true, actuatorBreakdown: true, operationType: true, itemType: true, actCode: true, gbCode: true, enquiry: { select: { apm: true } } },
+  });
+  const n = (d: Prisma.Decimal | null) => (d == null ? null : Number(d));
+  const plan = planLineUpdates(rows.map((r) => ({
+    id: r.id, docket: r.enquiry.apm, itemName: r.itemName, bomId: r.bomId, costRefCode: r.costRefCode, rmItemCode: r.rmItemCode, parentItemId: r.parentItemId,
+    productCost: n(r.productCost), bareValveCost: n(r.bareValveCost),
+    actuatorTotal: (r.actuatorBreakdown as { total?: number | null } | null)?.total ?? null,
+    actuated: isActuatorCandidate(r) && (r.actCode != null || r.gbCode != null || r.actuatorBreakdown != null),
+  })), changes);
+  const { applyActuatorToItem } = await import("@/lib/actuatorItem");
+  for (const p of plan) {
+    const who = { code: p.code, docket: p.docket, itemName: p.itemName };
+    if (p.action === "LEFT") { out.left.push({ ...who, reason: p.reason! }); continue; }
+    try {
+      if (p.actuated) {
+        // The bare valve cost is the RM cost; the total (valve + actuator + gearbox + adaptor + assembly) is re-priced from it.
+        const r = rows.find((x) => x.id === p.id)!;
+        const total = (r.actuatorBreakdown as { total?: number | null } | null)?.total ?? null;
+        const typedWhole = r.productCost != null && !(total != null && Math.abs(Number(r.productCost) - total) < 0.01);
+        await prisma.enquiryItem.update({ where: { id: p.id }, data: { bareValveCost: p.newCost, ...(typedWhole ? { productCost: null } : {}) } });
+        const res = await applyActuatorToItem(p.id);
+        if (!res.item) throw new Error(res.skipped ?? "actuator not re-priced");
+      } else {
+        await recalculateItem(p.id, { productCost: p.newCost });
+      }
+      await prisma.masterAuditLog.create({ data: { master: LINE_AUDIT_MASTER, recordKey: `${p.docket ?? "-"} / ${p.code} / ${p.id}`, action: "PRODUCT_COST_FROM_RM", field: p.actuated ? "bareValveCost" : "productCost", oldValue: p.oldCost == null ? null : String(p.oldCost), newValue: String(p.newCost), by } });
+      out.updated++;
+    } catch (e) {
+      out.failed.push({ ...who, reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
+}
+
+/** Catch-up for Applies made before the lines were updated: each code's latest product cost update whose new cost is still on the RM. */
+export async function syncQuotationLinesFromAppliedCosts(by: string): Promise<LineSyncResult & { codes: number }> {
+  const audits = await prisma.masterAuditLog.findMany({ where: { master: AUDIT_MASTER, field: "cost", action: { startsWith: "PRODUCT_COST_UPDATE" } }, orderBy: { at: "desc" } });
+  const latest = new Map<string, (typeof audits)[number]>();
+  for (const a of audits) if (!latest.has(a.recordKey)) latest.set(a.recordKey, a);
+  const rms = await prisma.rawMaterial.findMany({ where: { erpItemCode: { in: [...latest.keys()] } }, select: { erpItemCode: true, cost: true } });
+  const now = new Map(rms.map((r) => [r.erpItemCode!, dec(r.cost)]));
+  const changes: CostChange[] = [];
+  for (const [code, a] of latest) {
+    const nc = Number(a.newValue), cur = now.get(code);
+    if (!Number.isFinite(nc) || cur == null || Math.abs(cur - nc) >= 0.005) continue; // changed again since: not ours to push
+    changes.push({ code, oldCost: a.oldValue == null || a.oldValue === "" ? null : Number(a.oldValue), newCost: nc });
+  }
+  return { ...(await pushToQuotationLines(changes, by)), codes: changes.length };
 }
 
 // ------------------------------------------------------------------ nightly

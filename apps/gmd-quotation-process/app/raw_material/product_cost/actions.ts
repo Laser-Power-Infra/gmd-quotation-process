@@ -1,7 +1,7 @@
 "use server";
 import { loginRequired, requireAccess } from "@/lib/access";
 import { masterUser } from "@/lib/masterUser";
-import { applyRun, getRun, latestDryRun, loadSettings, runDry, saveSettings, SETTING_DEFS, type ApplyResult } from "@/lib/productCost/run";
+import { applyRun, getRun, latestDryRun, loadSettings, runDry, saveSettings, SETTING_DEFS, syncQuotationLinesFromAppliedCosts, type ApplyResult, type LineSyncResult } from "@/lib/productCost/run";
 import { keptWithRate, type Issue, type PlanRow } from "@/lib/productCost/engine";
 import { prisma } from "@/lib/prisma";
 
@@ -84,4 +84,11 @@ export async function updateSettings(values: Record<string, string>): Promise<Re
   const denied = await loginRequired();
   if (denied) return denied;
   return guarded(async () => { await requireAccess(); return saveSettings(values, await masterUser()); });
+}
+
+/** The applied product costs onto the pending, not validated quotation lines that still carry the old RM cost. */
+export async function syncQuotationLines(): Promise<Result<LineSyncResult & { codes: number }>> {
+  const denied = await loginRequired();
+  if (denied) return denied;
+  return guarded(async () => { await requireAccess(); return syncQuotationLinesFromAppliedCosts(await masterUser()); });
 }
