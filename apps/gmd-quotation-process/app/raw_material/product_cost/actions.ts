@@ -76,6 +76,19 @@ export async function applyDryRun(runId: string, codes: string[] | null, include
   return guarded(async () => { await requireAccess(); return applyRun(runId, codes && codes.length ? codes : null, await masterUser(), includeKept); });
 }
 
+/** Applies only the Ready rows (Will change, no flag); the list is taken from the stored dry run, not from the browser. */
+export async function applyReady(runId: string): Promise<Result<ApplyResult>> {
+  const denied = await loginRequired();
+  if (denied) return denied;
+  return guarded(async () => {
+    await requireAccess();
+    const codes = ((await getRun(runId))?.stored.rows ?? []).filter(readyToApply).map((r) => r.code);
+    // An empty list would mean "all Will change" to applyRun.
+    if (!codes.length) throw new Error("No Ready to apply rows in this dry run.");
+    return applyRun(runId, codes, await masterUser());
+  });
+}
+
 export async function getSettings(): Promise<Result<{ defs: typeof SETTING_DEFS; values: Record<string, string> }>> {
   return guarded(async () => { await requireAccess(); return { defs: SETTING_DEFS, values: await loadSettings() }; });
 }
