@@ -57,7 +57,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@gmd/ui/components/popo
 import { cn } from "@/lib/utils";
 import { formatIndianNumber, cleanNumberInput, hasNumberChanged } from "@/lib/formatCurrency";
 import { looseIncludes } from "@/lib/squish";
-import { missingValidationTerms, validationBlockedMessage } from "@/lib/commercialTerms";
+import { approvalTerm, missingValidationTerms, validationBlockedMessage } from "@/lib/commercialTerms";
 import { computeCostLoading, describeCostLoading, formatLoadingPct } from "@/lib/costLoading";
 
 interface EnquiryTableProps {
@@ -4700,6 +4700,7 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
       // The row may hold only its first item; the offer needs all of them.
       const all = enquiry.itemsLoaded ? items : await dispatch(loadEnquiryItems({ enquiryIds: [enquiry.id] })).unwrap();
       // Map data into OfferLetterTemplateData shape
+      const offerValue = all.reduce((sum: number, item: EnquiryItemData) => sum + (Number(item.quantity) || 0) * (item.quotedRate ? parseFloat(item.quotedRate) : 0), 0);
       const rowData: OfferLetterTemplateData = {
         docketNo: enquiry.docketNumber,
         state: enquiry.state || "",
@@ -4719,7 +4720,7 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
           }
           return `The warranty shall be valid as per the standard maintenance clause on our website and to the maximum period of ${months} months from the date of supply.`;
         })(),
-        approval: "It shall be in our scope",
+        approval: approvalTerm(offerValue),
         deliveryDestination: enquiry.state || "",
         items: all.map((item: EnquiryItemData) => ({
           itemName: item.itemName,
@@ -4731,11 +4732,7 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
           unit: "Nos.",
           deliverySchedule: item.deliverySchedule || "2-3 weeks",
         })),
-        totalItemwiseValue: all.reduce((sum: number, item: EnquiryItemData) => {
-          const qty = item.quantity ? Number(item.quantity) : 0;
-          const rate = item.quotedRate ? parseFloat(item.quotedRate) : 0;
-          return sum + qty * rate;
-        }, 0),
+        totalItemwiseValue: offerValue,
       };
 
       const res = await generateOfferPdfAction(rowData, enquiry.id, format);

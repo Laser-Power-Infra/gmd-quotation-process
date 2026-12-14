@@ -44,3 +44,10 @@ export function termsForParty(last: CommercialTerms | null | undefined) {
   const pick = (k: keyof typeof DEFAULT_TERMS) => (isBlankTerm(last?.[k]) ? DEFAULT_TERMS[k] : last![k]!);
   return { paymentTerms: pick("paymentTerms"), inspection: pick("inspection"), pbg: pick("pbg") };
 }
+
+/** Offer term "5. Approval": ours above 50 lakh of offer value (before GST), else we only give the documents. */
+export function approvalTerm(offerValue: number): string {
+  return offerValue > 5_000_000
+    ? "It shall be in our scope"
+    : "We shall provide all the necessary documents as and when required for the approval";
+}
