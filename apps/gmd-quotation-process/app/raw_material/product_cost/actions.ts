@@ -2,7 +2,7 @@
 import { loginRequired, requireAccess } from "@/lib/access";
 import { masterUser } from "@/lib/masterUser";
 import { applyRun, getRun, latestDryRun, loadSettings, runDry, saveSettings, SETTING_DEFS, syncQuotationLinesFromAppliedCosts, type ApplyResult, type LineSyncResult } from "@/lib/productCost/run";
-import { keptWithRate, type Issue, type PlanRow } from "@/lib/productCost/engine";
+import { keptWithRate, readyToApply, type Issue, type PlanRow } from "@/lib/productCost/engine";
 import { prisma } from "@/lib/prisma";
 
 type Result<T> = { success: true; data: T } | { success: false; error: string };
@@ -11,7 +11,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<Result<T>> {
   catch (e) { return { success: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
-export type RowFilter = "CHANGE" | "KEPT" | "NO_RATE" | "FLAGGED" | "ALL";
+export type RowFilter = "CHANGE" | "READY" | "KEPT" | "NO_RATE" | "FLAGGED" | "ALL";
 export interface RunHead {
   id: string; mode: string; trigger: string; by: string; startedAt: string; finishedAt: string | null; error: string | null;
   appliedAt: string | null; appliedBy: string | null; summary: Record<string, unknown> | null; ageHours: number | null;
@@ -37,11 +37,11 @@ export async function loadRows(runId: string | null, filter: RowFilter, q: strin
     const r = await getRun(id);
     if (!r) return null;
     const all = r.stored.rows ?? [];
-    const match = (x: PlanRow, f: RowFilter) => f === "ALL" || (f === "FLAGGED" ? x.flags.length > 0 : x.status === f);
+    const match = (x: PlanRow, f: RowFilter) => f === "ALL" || (f === "FLAGGED" ? x.flags.length > 0 : f === "READY" ? readyToApply(x) : x.status === f);
     const needle = q.trim().toLowerCase();
     const rows = all.filter((x) => match(x, filter) && (!needle || `${x.code} ${x.name} ${x.basis} ${x.flags.join(" ")}`.toLowerCase().includes(needle)));
     const keptWithRateCount = all.filter(keptWithRate).length;
-    const counts = Object.fromEntries((["CHANGE", "KEPT", "NO_RATE", "FLAGGED", "ALL"] as RowFilter[]).map((f) => [f, all.filter((x) => match(x, f)).length])) as Record<RowFilter, number>;
+    const counts = Object.fromEntries((["CHANGE", "READY", "KEPT", "NO_RATE", "FLAGGED", "ALL"] as RowFilter[]).map((f) => [f, all.filter((x) => match(x, f)).length])) as Record<RowFilter, number>;
     if (sort && SORTABLE.has(sort.key)) {
       const k = sort.key as keyof PlanRow, m = sort.dir === "asc" ? 1 : -1;
       rows.sort((a, b) => {

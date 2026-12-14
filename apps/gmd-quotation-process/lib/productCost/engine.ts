@@ -85,7 +85,9 @@ export function chooseQuote(qs: Priced[]): { q: Priced; flags: string[] } | null
 }
 
 /** A Kept row that has a different new cost: may be applied on purpose (tick, "incl. kept", or SCOPE_ALL_ITEMS). */
-export const keptWithRate = (r: PlanRow) => r.status === "KEPT" && r.newCost != null && r.reason !== "same cost";
+/** Will change with nothing to check first (no flag). */
+export const readyToApply = (r: PlanRow) => r.status === "CHANGE" && r.flags.length === 0;
+export const keptWithRate =(r: PlanRow) => r.status === "KEPT" && r.newCost != null && r.reason !== "same cost";
 
 export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage: Map<string, Usage>; settings: Settings; pricer: ActuatorPricer; bomCodes: Set<string>; reviewed?: Map<string, ReviewPrice> }): Plan {
   const { quotes, rms, usage, settings: s, pricer, bomCodes } = input;

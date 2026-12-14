@@ -13,7 +13,7 @@ import { applyDryRun, syncQuotationLines, getSettings, listRuns, loadRows, start
 const money = (n: number | null) => (n == null ? "–" : `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 const when = (s: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "–");
 const FILTERS: { key: RowFilter; label: string }[] = [
-  { key: "CHANGE", label: "Will change" }, { key: "FLAGGED", label: "Flagged" }, { key: "NO_RATE", label: "No rate" }, { key: "KEPT", label: "Kept (not in scope)" }, { key: "ALL", label: "All" },
+  { key: "CHANGE", label: "Will change" }, { key: "READY", label: "Ready to apply (no flag)" }, { key: "FLAGGED", label: "Flagged" }, { key: "NO_RATE", label: "No rate" }, { key: "KEPT", label: "Kept (not in scope)" }, { key: "ALL", label: "All" },
 ];
 const STATUS_LABEL: Record<string, string> = { CHANGE: "Will change", KEPT: "Kept", NO_RATE: "No rate" };
 const STATUS_CLASS: Record<string, string> = { CHANGE: "bg-blue-50 text-blue-700", KEPT: "bg-muted text-muted-foreground", NO_RATE: "bg-amber-50 text-amber-700" };

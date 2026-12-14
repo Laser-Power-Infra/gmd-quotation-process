@@ -210,3 +210,11 @@ test('quotation lines: follow rmItemCode / costRefCode; blank or old RM cost -> 
   assert.deepEqual(p.map((x) => [x.id, x.action, x.newCost]), [['old', 'UPDATE', 7576], ['blank', 'UPDATE', 7576], ['hand', 'LEFT', 7576], ['ref', 'UPDATE', 70000], ['act', 'UPDATE', 7576]])
   assert.equal(p.find((x) => x.id === 'act')!.actuated, true)
 })
+
+test('Ready to apply = Will change with no flag', async () => {
+  const { readyToApply } = await import('../lib/productCost/engine.js')
+  const r = { status: 'CHANGE', flags: [] as string[] }
+  assert.ok(readyToApply(r as never))
+  assert.ok(!readyToApply({ ...r, flags: ['Review: check'] } as never))
+  assert.ok(!readyToApply({ ...r, status: 'KEPT' } as never))
+})
