@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, useMemo, useRef, useCallback, useEffect, type ReactNode } from "react";
-import { ChevronUp, ChevronDown, ArrowUpDown, Search, RotateCcw, X, Download, Files, FileText, ExternalLink, Copy, Upload, Eye, Paperclip, Trash2, ImageIcon, Check, Highlighter, AlertTriangle, Loader2 } from "lucide-react";
+import { ChevronUp, ChevronDown, ArrowUpDown, Search, RotateCcw, X, Download, Files, FileText, ExternalLink, Copy, Upload, Eye, Paperclip, Trash2, ImageIcon, Link2, Check, Highlighter, AlertTriangle, Loader2 } from "lucide-react";
 import GMDUpdateStatusBadge from "./GMDUpdateStatusBadge";
 import { looseIncludes, squish } from "../lib/squish";
 import MultiSelectFilter, { BLANK } from "@gmd/ui/components/multi-select-filter";
@@ -27,6 +27,7 @@ import {
 } from "../lib/bomCategory";
 import { parseGmdDate, CANONICAL_DATE } from "@gmd/ui/lib/dateParse";
 import { format } from "date-fns";
+import { drivePreviewUrl } from "../lib/driveLink";
 import { cellCompare, compareDates } from "../lib/tableSort";
 import DebouncedSearchInput from "./DebouncedSearchInput";
 import Pagination from "./Pagination";
@@ -381,6 +382,7 @@ function AttachmentCell({
   url,
   onUpload,
   onClear,
+  onLink,
   accept,
   verdict,
   onSetVerdict,
@@ -390,13 +392,30 @@ function AttachmentCell({
   onUpload?: (file: File) => void;
   /** Omit to hide the remove button. */
   onClear?: () => void;
+  /** Omit to hide the Google Drive link button. */
+  onLink?: (link: string) => Promise<boolean>;
   accept?: string;
   verdict?: string | null;
   onSetVerdict?: (verdict: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const isPdf = /\.pdf($|\?)/i.test(url);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [link, setLink] = useState("");
+  const [linking, setLinking] = useState(false);
+  const driveSrc = drivePreviewUrl(url);
+  const isPdf = !driveSrc && /\.pdf($|\?)/i.test(url);
+
+  const saveLink = async () => {
+    if (!onLink || linking || !link.trim()) return;
+    setLinking(true);
+    const saved = await onLink(link.trim());
+    setLinking(false);
+    if (saved) {
+      setLink("");
+      setLinkOpen(false);
+    }
+  };
 
   const buttonClass =
     "flex items-center gap-1 px-1.5 py-1 text-[10px] font-semibold rounded border cursor-pointer transition-colors";
@@ -487,6 +506,51 @@ function AttachmentCell({
           Upload
         </button>
       ) : null}
+      {onLink && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLinkOpen(true);
+          }}
+          className={`${buttonClass} border-border bg-card text-foreground/70 hover:bg-muted/60`}
+          title={url ? "Replace with a Google Drive link" : "Attach a Google Drive link"}
+          aria-label="Attach a Google Drive link"
+        >
+          <Link2 size={12} />
+          {url ? null : "Drive"}
+        </button>
+      )}
+      <Dialog open={linkOpen} onOpenChange={setLinkOpen}>
+        <DialogContent className="sm:max-w-md" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">Attach a Google Drive file</DialogTitle>
+            <DialogDescription className="text-xs">
+              Paste the file&apos;s link. People need access to the file in Drive to open it.
+              {url ? " This replaces the current drawing." : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveLink();
+            }}
+          >
+            <input
+              autoFocus
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              placeholder="https://drive.google.com/file/d/..."
+              aria-label="Google Drive link"
+              className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs"
+            />
+            <Button type="submit" size="xs" className="h-7 px-2.5 text-[11px]" disabled={linking || !link.trim()}>
+              Attach
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-180 p-0 gap-0 overflow-hidden">
           <DialogHeader className="px-4 pt-4 pb-3 border-b border-border bg-muted">
@@ -495,13 +559,13 @@ function AttachmentCell({
               Attachment Preview
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              {isPdf ? "PDF document" : "Image"} stored in the S3 bucket
+              {driveSrc ? "File in Google Drive" : `${isPdf ? "PDF document" : "Image"} stored in the S3 bucket`}
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[70vh] overflow-auto bg-muted">
-            {isPdf ? (
+            {driveSrc || isPdf ? (
               <iframe
-                src={url}
+                src={driveSrc ?? url}
                 className="w-full h-[65vh]"
                 title="Attachment preview"
               />
@@ -929,6 +993,8 @@ interface GMDUpdateTableProps {
   attachmentColumn?: string;
   onUploadAttachment?: (id: string, file: File) => Promise<void>;
   onClearAttachment?: (id: string) => Promise<void>;
+  /** Adds a "Drive link" button next to Upload; resolves to whether the link was saved. */
+  onLinkAttachment?: (id: string, link: string) => Promise<boolean>;
   attachmentAccept?: string;
   /**
    * When true, the attachment column gets a two-option filter dropdown
@@ -1174,6 +1240,7 @@ castingRateInputs,
   attachmentColumn,
   onUploadAttachment,
   onClearAttachment,
+  onLinkAttachment,
   attachmentAccept,
   filterAttachmentColumn,
   verdictColumn,
@@ -2214,6 +2281,7 @@ castingRateInputs,
           accept={attachmentAccept}
           onUpload={onUploadAttachment ? (file) => onUploadAttachment(id, file) : undefined}
           onClear={onClearAttachment ? () => onClearAttachment(id) : undefined}
+          onLink={onLinkAttachment ? (link) => onLinkAttachment(id, link) : undefined}
           verdict={isVerdictColumn ? verdictsById?.[id] : undefined}
           onSetVerdict={
             isVerdictColumn

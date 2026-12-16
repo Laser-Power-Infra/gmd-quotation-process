@@ -280,6 +280,8 @@ export function ContractReviewPage({
     load,
     createDiagramUploadAction,
     confirmDiagramUploadAction,
+    uploadDiagramViaServerAction,
+    linkContractReviewDiagramAction,
     loadView,
     loadFacet,
     loadAllRows,
@@ -289,7 +291,8 @@ export function ContractReviewPage({
   const serverMode = !!loadView;
 
   // Browser uploads straight to S3 via a presigned PUT, so large PDFs never
-  // pass through a Server Action body.
+  // pass through a Server Action body. If the browser cannot reach the bucket
+  // (CORS, a blocked host), the app server uploads the file instead.
   const uploadContractReviewDiagramAction = async (id: string, file: File) => {
     const start = await createDiagramUploadAction(id, {
       name: file.name,
@@ -301,8 +304,12 @@ export function ContractReviewPage({
       method: "PUT",
       body: file,
       headers: { "Content-Type": file.type },
-    });
-    if (!put.ok) return { success: false, error: `Upload failed (${put.status})` };
+    }).catch(() => null);
+    if (!put?.ok) {
+      const form = new FormData();
+      form.set("file", file);
+      return uploadDiagramViaServerAction(id, form);
+    }
     return confirmDiagramUploadAction(id, start.data.key);
   };
 
@@ -993,14 +1000,19 @@ export function ContractReviewPage({
     return cells;
   }, [isEnabled, isEditable, addContractMailDocAction, handleAddMailDoc, loadContractMailsAction, drawings, flags.blankOnlyColumns, handleCellUpdate, headers]);
 
-  const handleUploadDiagram = useCallback(
-    async (id: string, file: File) => {
-      const toastId = toast.loading("Uploading drawing...");
+  /** Attaches a PDF (File) or a Google Drive link (string); resolves to whether it was saved. */
+  const attachDiagram = useCallback(
+    async (id: string, source: File | string): Promise<boolean> => {
+      const isLink = typeof source === "string";
+      const failed = isLink ? "Failed to link drawing." : "Failed to upload drawing.";
+      const toastId = toast.loading(isLink ? "Linking drawing..." : "Uploading drawing...");
       try {
-        const res = await uploadContractReviewDiagramAction(id, file);
+        const res = isLink
+          ? await linkContractReviewDiagramAction(id, source)
+          : await uploadContractReviewDiagramAction(id, source);
         if (!res?.success) {
-          toast.error(res?.error || "Failed to upload drawing.", { id: toastId });
-          return;
+          toast.error(res?.error || failed, { id: toastId });
+          return false;
         }
         if (UPLOAD_DIAGRAM_IDX !== -1) {
           setData((prev) => {
@@ -1022,13 +1034,19 @@ export function ContractReviewPage({
           delete next[id];
           return next;
         });
-        toast.success("Drawing uploaded", { id: toastId });
+        toast.success(isLink ? "Drawing linked" : "Drawing uploaded", { id: toastId });
         if (serverMode) void loadServerView(true);
+        return true;
       } catch (err: any) {
-        toast.error(err?.message || "Failed to upload drawing.", { id: toastId });
+        toast.error(err?.message || failed, { id: toastId });
+        return false;
       }
     },
     [serverMode, loadServerView],
+  );
+  const handleUploadDiagram = useCallback(
+    async (id: string, file: File) => void (await attachDiagram(id, file)),
+    [attachDiagram],
   );
 
   const handleClearDiagram = useCallback(async (id: string) => {
@@ -2117,6 +2135,7 @@ export function ContractReviewPage({
                 attachmentAccept=".pdf,application/pdf"
                 filterAttachmentColumn
                 onUploadAttachment={isEditable(UPLOAD_DIAGRAM_COLUMN) ? handleUploadDiagram : undefined}
+                onLinkAttachment={isEditable(UPLOAD_DIAGRAM_COLUMN) ? attachDiagram : undefined}
                 onClearAttachment={isEditable(UPLOAD_DIAGRAM_COLUMN) ? handleClearDiagram : undefined}
                 verdictColumn={UPLOAD_DIAGRAM_COLUMN}
                 verdictsById={diagramVerdictsById}

@@ -107,6 +107,10 @@ export interface ContractReviewActions {
     file: DiagramFileMeta,
   ) => Promise<ActionResult<{ uploadUrl: string; key: string }>>;
   confirmDiagramUploadAction: (id: string, key: string) => Promise<ActionResult>;
+  /** Sends the PDF (form field "file") through the app server; used when the direct upload fails. */
+  uploadDiagramViaServerAction: (id: string, form: FormData) => Promise<ActionResult>;
+  /** Attaches a Google Drive file link as the row's drawing. */
+  linkContractReviewDiagramAction: (id: string, link: string) => Promise<ActionResult>;
   clearContractReviewDiagramAction: (id: string) => Promise<ActionResult>;
   /** Appends a mail / document link to a contract. Omit to make the column read-only. */
   addContractMailDocAction?: (contractNo: string, category: string, url: string) => Promise<ActionResult<{ contractNo: string; mailDocs: string }>>;

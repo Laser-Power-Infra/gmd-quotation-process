@@ -8,6 +8,7 @@ import {
 } from "../lib/columns";
 import { parseAndValidateProdOrderNumber } from "../lib/contractValidation";
 import { matchPnRating } from "../lib/pnRatingMatcher";
+import { driveViewUrl } from "@gmd/dashboard/lib/driveLink";
 import {
   ALLOWED_DIAGRAM_TYPES,
   MAX_ATTACHMENT_SIZE,
@@ -16,6 +17,7 @@ import {
   createPresignedPutUrl,
   deleteFromS3,
   headObject,
+  uploadToS3,
   validateDiagram,
 } from "./s3";
 import type { ActionResult, ContractReviewData, DiagramFileMeta } from "../types";
@@ -224,6 +226,29 @@ export async function createDiagramUpload(
   }
 }
 
+/**
+ * Both steps in one, for when the browser cannot PUT to the bucket itself
+ * (CORS, a blocked host): the app server stores the bytes, then confirms.
+ */
+export async function uploadDiagramViaServer(id: string, file: unknown): Promise<ActionResult> {
+  try {
+    if (!id) return { success: false, error: "Missing contract review id." };
+    if (!(file instanceof File)) return { success: false, error: "No drawing was sent." };
+    validateDiagram(file);
+    const existing = await tenderPrisma.contractReview.findUnique({
+      where: { id },
+      select: { contractNo: true },
+    });
+    if (!existing) return { success: false, error: "Contract review row not found." };
+    const key = buildDiagramKey(id, existing.contractNo, file.name);
+    await uploadToS3({ key, body: Buffer.from(await file.arrayBuffer()), contentType: file.type });
+    return await confirmDiagramUpload(id, key);
+  } catch (error) {
+    console.error("Error uploading contract review diagram via server:", error);
+    return { success: false, error: errorMessage(error, "Failed to upload drawing.") };
+  }
+}
+
 /** Step 2: check the uploaded object, then point the row at it. */
 export async function confirmDiagramUpload(id: string, key: string): Promise<ActionResult> {
   try {
@@ -261,6 +286,37 @@ export async function confirmDiagramUpload(id: string, key: string): Promise<Act
   } catch (error) {
     console.error("Error confirming contract review diagram upload:", error);
     return { success: false, error: errorMessage(error, "Failed to upload drawing.") };
+  }
+}
+
+/** Points the row at a drawing kept in Google Drive instead of an uploaded PDF. */
+export async function linkDiagram(id: string, link: string): Promise<ActionResult> {
+  try {
+    if (!id) return { success: false, error: "Missing contract review id." };
+    const diagramUrl = driveViewUrl(String(link ?? ""));
+    if (!diagramUrl) {
+      return { success: false, error: "Paste the link of one Google Drive file (not a folder)." };
+    }
+    const existing = await tenderPrisma.contractReview.findUnique({
+      where: { id },
+      select: { diagramUrl: true },
+    });
+    if (!existing) return { success: false, error: "Contract review row not found." };
+    // A newly linked drawing has not been reviewed yet, so the verdict resets.
+    await tenderPrisma.contractReview.update({
+      where: { id },
+      data: { diagramUrl, diagramVerdict: null },
+    });
+    if (existing.diagramUrl && existing.diagramUrl !== diagramUrl) {
+      // No-op for a Drive link: only files in our bucket are removed.
+      await deleteFromS3(existing.diagramUrl).catch((e) =>
+        console.warn("[linkDiagram] S3 delete failed, continuing:", e),
+      );
+    }
+    return { success: true, data: { id, diagramUrl, diagramVerdict: null } };
+  } catch (error) {
+    console.error("Error linking contract review drawing:", error);
+    return { success: false, error: errorMessage(error, "Failed to link drawing.") };
   }
 }
 

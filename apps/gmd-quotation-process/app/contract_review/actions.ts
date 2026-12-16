@@ -15,6 +15,8 @@ import {
   editableFieldsFor,
   setDiagramVerdict,
   updateContractReviewField,
+  linkDiagram,
+  uploadDiagramViaServer,
 } from "@gmd/contract-review/server";
 import type { ActionResult, ContractMail, ContractReviewData, DiagramFileMeta } from "@gmd/contract-review/types";
 import { columnAccess } from "@gmd/contract-review/flags";
@@ -89,6 +91,18 @@ export async function confirmDiagramUploadAction(id: string, key: string) {
   if (!(await access()).isEditable(DRAWING)) return NOT_ALLOWED;
   const res = await confirmDiagramUpload(id, key);
   return res;
+}
+
+export async function uploadDiagramViaServerAction(id: string, form: FormData) {
+  await requireAccess();
+  if (!(await access()).isEditable(DRAWING)) return NOT_ALLOWED;
+  return uploadDiagramViaServer(id, form.get("file"));
+}
+
+export async function linkContractReviewDiagramAction(id: string, link: string) {
+  await requireAccess();
+  if (!(await access()).isEditable(DRAWING)) return NOT_ALLOWED;
+  return linkDiagram(id, link);
 }
 
 export async function clearContractReviewDiagramAction(id: string) {

@@ -12,10 +12,12 @@ import {
   createDiagramUpload,
   editableFieldsFor,
   idsInScope,
+  linkDiagram,
   loadContractReviewItems,
   setDiagramVerdict,
   toContractReviewData,
   updateContractReviewField,
+  uploadDiagramViaServer,
 } from "@gmd/contract-review/server";
 import type { ActionResult, DiagramFileMeta, RowPatch } from "@gmd/contract-review/types";
 import { columnAccess } from "@gmd/contract-review/flags";
@@ -71,6 +73,30 @@ export const confirmDiagramUploadAction = withLog(
   (res, id) =>
     res.success
       ? { action: "UPDATE", tableName: TABLE, recordId: id, details: `Uploaded diagram for contract review #${id}` }
+      : null,
+);
+
+export const uploadDiagramViaServerAction = withLog(
+  async (id: string, form: FormData) => {
+    await requireUser();
+    if (!(await access()).isEditable(DRAWING) || !(await inScope(id))) return NOT_ALLOWED;
+    return uploadDiagramViaServer(id, form.get("file"));
+  },
+  (res, id) =>
+    res.success
+      ? { action: "UPDATE", tableName: TABLE, recordId: id, details: `Uploaded diagram for contract review #${id}` }
+      : null,
+);
+
+export const linkContractReviewDiagramAction = withLog(
+  async (id: string, link: string) => {
+    await requireUser();
+    if (!(await access()).isEditable(DRAWING) || !(await inScope(id))) return NOT_ALLOWED;
+    return linkDiagram(id, link);
+  },
+  (res, id) =>
+    res.success
+      ? { action: "UPDATE", tableName: TABLE, recordId: id, details: `Linked Drive drawing for contract review #${id}` }
       : null,
 );
 
