@@ -42,6 +42,7 @@ export const NAV: NavEntry[] = [
       { label: "Auto BOM", href: "/bom/auto", adminOnly: true },
       { label: "Supply History", href: "/supply_history" },
       { label: "PBG", href: "/pbg" },
+      { label: "Performance Certificates", href: "/performance_certificates" },
     ],
   },
   { label: "Technical", href: "/technical" },

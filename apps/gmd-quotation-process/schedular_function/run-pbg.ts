@@ -1,7 +1,8 @@
 /**
  * Scheduled job — PBG sheet sync.
  *
- * Single step: `syncPbgData()` (`lib/pbg/pbg-data.ts`), the same function the
+ * Second step: `syncBgTab()` copies GMD EXECUTION TRACKING, tab BG, into `BankGuarantee` (BG status of Performance
+ * Certificates). First step: `syncPbgData()` (`lib/pbg/pbg-data.ts`), the same function the
  * dashboard's Sync button calls (`syncPbgDataAction`), so the two paths cannot
  * drift.
  *
@@ -16,12 +17,13 @@
  * Run by ofelia on `@every 1h12m` (72 minutes), a cadence a plain cron cannot
  * express. Safe to overlap: `pbgData` is written by no other scheduled job.
  *
- * A single-step job still holds the shared "pbg" latch (`job-latch.ts`): the
+ * The job holds the shared "pbg" latch (`job-latch.ts`): the
  * Sync button takes the same latch, so a click during this run is refused
  * instead of inserting a new BG twice (`PbgData` has no unique key).
  */
 
 import { syncPbgData, type PbgSyncResult } from "@/lib/pbg/pbg-data";
+import { syncBgTab } from "@/lib/pbg/bgTabSync";
 import { JobAlreadyRunningError, runningJobs as inFlight } from "./job-latch";
 import { recordJobRun } from "./job-heartbeat";
 
@@ -34,6 +36,7 @@ export type ScheduledPbgResult = {
   elapsedMs: number;
   steps: {
     sync?: PbgSyncResult;
+    bgTab?: { rows: number; skipped: number };
   };
 };
 
@@ -53,13 +56,14 @@ export async function runScheduledPbg(): Promise<ScheduledPbgResult> {
     console.log(`\n########## [SCHEDULER] ${job} start ${startedAt} ##########`);
 
     steps.sync = await syncPbgData();
+    steps.bgTab = await syncBgTab();
 
     const elapsedMs = Date.now() - startedAtMs;
 
     console.log(
       `[scheduler] ${job} finished in ${elapsedMs}ms — ` +
         `inserted=${steps.sync.inserted} updated=${steps.sync.updated} ` +
-        `unchanged=${steps.sync.unchanged} skippedBlankBgNo=${steps.sync.skippedBlankBgNo}`,
+        `unchanged=${steps.sync.unchanged} skippedBlankBgNo=${steps.sync.skippedBlankBgNo} bgTabRows=${steps.bgTab.rows}`,
     );
     console.log(`########## [SCHEDULER] ${job} done ##########\n`);
     await recordJobRun(job, steps.sync.totalInSheet);

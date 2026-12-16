@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Request for Performance Certificate</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; color: #000; }
+  .page { border: 2px solid #7a1f1f; }
+  .header { background: #5a0f0f; color: #fff; padding: 8px 15px; display: flex; justify-content: space-between; align-items: flex-start; }
+  .header .left { font-size: 11px; line-height: 1.5; }
+  .header .left .bold { font-weight: bold; }
+  .header .logo { background: #fff; padding: 8px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 140px; }
+  .header .logo .brand { font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: bold; color: #5a0f0f; letter-spacing: 1px; }
+  .header .logo .tag { font-size: 8px; color: #5a0f0f; letter-spacing: 1px; margin-top: 2px; }
+  .content { padding: 12px 18px; font-size: 12px; line-height: 1.5; }
+  .content p { margin: 8px 0; text-align: justify; }
+  .meta { display: flex; justify-content: space-between; }
+  .subject { font-weight: bold; margin: 12px 0; }
+  .annexure-title { text-align: center; font-weight: bold; text-decoration: underline; margin: 14px 0 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #000; padding: 4px 5px; font-size: 11px; text-align: center; }
+  th { background: #f3e6e6; }
+  td.item { text-align: left; }
+  tr { page-break-inside: avoid; }
+  .signoff p { margin: 2px 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <div class="left">
+      <div><span class="bold">Head Office :</span> Adventz Infinity@ 5, BN Block, 19 Floor, North Wing, Saltlake, Sector V, Kolkata - 700091</div>
+      <div class="bold" style="margin-top:4px;">Factory Address :</div>
+      <div>Unit-1 : Vivekananda Industrial Estate, Balitikuri, Bakultala, Howrah - 711113</div>
+      <div>Unit-2: Vidyasagar Industrial Park, Plot No. F1, Ruisanda, Rupnarayanpur, Jafala, Gole Bazar, Kharagpur, Paschim Medinipur - 721301</div>
+      <div>Email id : info@gmdalui.co.in</div>
+      <div>Phone : (+91) 9147176248</div>
+    </div>
+    <div class="logo">
+      {{#if logoDataUrl}}
+        <img src="{{logoDataUrl}}" alt="DALUI" style="max-height: 48px; max-width: 120px; object-fit: contain; display: block;" />
+      {{else}}
+        <div class="brand">DALUI</div>
+        <div class="tag">MAKING VALVES SINCE 1979</div>
+      {{/if}}
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="meta"><div>Ref: {{ref}}</div><div>Date: {{date}}</div></div>
+    <p style="margin-top:12px;">To,<br><b>{{party}}</b></p>
+    <p class="subject">Sub: Request for Performance Certificate &ndash; {{#if po}}PO No. {{po}}{{#if orderDate}} dated {{orderDate}}{{/if}}{{else}}Supplies against invoice no. {{invoiceNos}}{{/if}}</p>
+    <p>Dear Sir / Madam,</p>
+    <p>
+      We supplied the valves listed in the enclosed annexure against the above order{{#if invoiceNos}} (invoice no. {{invoiceNos}}){{/if}},
+      {{#if firstSupply}}the supplies being made between {{firstSupply}} and {{lastSupply}}{{else}}the supplies being completed{{/if}}{{#if forProject}}, for {{forProject}}{{/if}}{{#if consignee}}, consignee {{consignee}}{{/if}}{{#if destination}}, destination {{destination}}{{/if}}.
+    </p>
+    <p>
+      The performance period of {{termMonths}} months from supply ended on {{periodEnd}}. The valves have been in satisfactory service since supply.
+      We therefore request you to kindly issue a performance certificate in the enclosed format on your letterhead.
+    </p>
+    <p>Thanking you,</p>
+    <div class="signoff">
+      <p>For G.M. Dalui &amp; Sons Pvt. Ltd.</p>
+      <p style="margin-top:28px;"><b>Puja Agarwal</b></p>
+      <p>Director</p>
+    </div>
+
+    <div class="annexure-title">Annexure</div>
+    <table>
+      <thead><tr><th>Sl</th><th>Item</th><th>Size (mm)</th><th>Pressure rating</th><th>Qty</th><th>UOM</th><th>Invoice no(s)</th><th>Supply date</th></tr></thead>
+      <tbody>
+        {{#each items}}<tr><td>{{sl}}</td><td class="item">{{item}}</td><td>{{size}}</td><td>{{rating}}</td><td>{{qty}}</td><td>{{uom}}</td><td>{{invoiceNos}}</td><td style="white-space:nowrap">{{supplyDate}}</td></tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>

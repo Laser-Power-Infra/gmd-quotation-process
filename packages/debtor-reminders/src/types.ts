@@ -17,6 +17,7 @@ export const HOLD_REASONS = {
   no_thread: "No invoice mail thread to reply into",
   debtors_stale: "Debtor ledger not re-synced recently",
   unallocated_credit: "Unallocated receipt / advance / credit note on the party",
+  no_email: "No mail address for the party",
 } as const;
 export type HoldReason = keyof typeof HOLD_REASONS;
 

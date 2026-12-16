@@ -18,6 +18,7 @@
 @import "@gmd/drawings/styles.css";
 @import "@gmd/utility-approvals/styles.css";
 @import "@gmd/drawing-followups/styles.css";
+@import "@gmd/performance-certificates/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 

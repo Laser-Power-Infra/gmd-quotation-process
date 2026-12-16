@@ -2161,3 +2161,127 @@ model ProductCostReviewPrice {
   uploadedBy String
   uploadedAt DateTime @default(now())
 }
+
+/// Performance Certificates (B09): one row per party + PO, imported once from the PC REQUEST TRACKER sheet.
+model PcOrder {
+  id                    String    @id @default(cuid())
+  /// Normalised "PARTY|PO", or "PARTY|INV:<invoice nos>" when the PO is blank or "-".
+  sourceKey             String    @unique
+  slNo                  Int?
+  party                 String
+  partyOrderNo          String?
+  orderDateText         String?
+  erpContractNo         String?
+  invoiceNos            String?
+  firstSupply           DateTime? @db.Date
+  lastSupply            DateTime? @db.Date
+  itemsSupplied         String?
+  state                 String?
+  utility               String?
+  consignee             String?
+  deliveryDestination   String?
+  project               String?
+  warrantyText          String?
+  /// null = the order text names no supply-based period; a person must type the months.
+  termMonths            Int?
+  /// order | default | manual
+  termSource            String    @default("default")
+  /// lastSupply + termMonths, stored so SQL can filter and sort on it.
+  periodEnd             DateTime? @db.Date
+  skip                  Boolean   @default(false)
+  route                 String?
+  epcEmail              String?
+  epcContact            String?
+  deptContact           String?
+  deptEmail             String?
+  deptPhone             String?
+  epcMailSentOn         DateTime? @db.Date
+  epcWhatsappSentOn     DateTime? @db.Date
+  deptMailSentOn        DateTime? @db.Date
+  deptWhatsappSentOn    DateTime? @db.Date
+  remindersSent         Int       @default(0)
+  nextReminder          DateTime? @db.Date
+  /// Pending | Letter ready | Request sent | Received | Flagged to Puja | Hold | Skip
+  status                String    @default("Pending")
+  letterRef             String?
+  threadId              String?
+  certificateLink       String?
+  certificateFileName   String?
+  certificateReceivedOn DateTime? @db.Date
+  bgNo                  String?
+  publishOnWebsite      Boolean   @default(false)
+  remarks               String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  updatedBy             String?
+
+  items    PcAnnexureItem[]
+  messages PcMessageLog[]
+  edits    PcEditLog[]
+
+  @@index([status])
+  @@index([periodEnd])
+  @@index([nextReminder])
+  @@index([party])
+}
+
+model PcAnnexureItem {
+  id             String    @id @default(cuid())
+  orderId        String
+  order          PcOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceNos     String?
+  supplyDate     DateTime? @db.Date
+  item           String
+  size           String?
+  pressureRating String?
+  ratingSource   String?
+  qty            Decimal?
+  uom            String?
+  updatedAt      DateTime  @updatedAt
+  updatedBy      String?
+
+  @@index([orderId])
+}
+
+model PcMessageLog {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      PcOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// request | reminder | flag
+  kind       String
+  /// email | whatsapp
+  channel    String
+  /// dry | live
+  mode       String
+  /// Planned | Sent | Failed
+  status     String
+  recipients String?
+  subject    String?
+  textSent   String?
+  messageId  String?
+  threadId   String?
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model PcEditLog {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     PcOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  field     String
+  oldValue  String?
+  newValue  String?
+  userId    String?
+  userName  String?
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model PcSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @default(now()) @updatedAt
+}

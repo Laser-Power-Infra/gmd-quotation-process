@@ -4,7 +4,7 @@ import type { ReminderMode } from "./types";
 // Reminder engine: which stage an open invoice is at, whether one is due today, and the text. Pure. It plans and
 // renders only. There is deliberately no sender in this wave: whatever the mode, nothing leaves the app.
 
-/** dry unless the env says exactly test or live. Even then this wave has no send path (see planDay). */
+/** dry unless the env says exactly test or live. Only server/run.ts acts on the mode. */
 export function reminderMode(value: string | null | undefined): ReminderMode {
   const v = (value ?? "").trim().toLowerCase();
   return v === "test" || v === "live" ? v : "dry";
@@ -132,7 +132,7 @@ export interface PlanItem {
   outcome: PlanOutcome;
   reasons: string[];
   rendered: Rendered | null;
-  /** Always false in this wave: there is no send path. */
+  /** Always false: planDay only plans, it never sends (server/run.ts does). */
   willSend: false;
 }
 
@@ -150,7 +150,7 @@ export interface DayPlan {
   skipped: { invoiceNo: string; reason: string }[];
 }
 
-/** Plan one day: decide, gate and render. Reads nothing, writes nothing, sends nothing; the caller (a later scheduler job) logs the items. */
+/** Plan one day: decide, gate and render. Reads nothing, writes nothing, sends nothing; the caller (server/run.ts) logs and sends the items. */
 export function planDay(invoices: InvoiceInput[], ctx: DayContext): DayPlan {
   const { date: today } = istClock(ctx.now);
   const items: PlanItem[] = [];
