@@ -19,6 +19,7 @@ import debtorRemindersReducer from "@gmd/debtor-reminders/state";
 import accountsSummaryReducer from "@gmd/accounts-summary/state";
 import inspectionCallsReducer from "@gmd/inspection-calls/state";
 import utilityApprovalsReducer from "@gmd/utility-approvals/state";
+import drawingFollowupsReducer from "@gmd/drawing-followups/state";
 import serviceOrdersReducer from "@gmd/service-orders/state";
 import actuatorMappingReducer from "@gmd/actuator-mapping/state";
 import pendingDocketsReducer from "@gmd/pending-dockets/state";
@@ -52,6 +53,7 @@ export const makeStore = () => {
       accountsSummary: accountsSummaryReducer,
       inspectionCalls: inspectionCallsReducer,
       utilityApprovals: utilityApprovalsReducer,
+      drawingFollowups: drawingFollowupsReducer,
       serviceOrders: serviceOrdersReducer,
       actuatorMapping: actuatorMappingReducer,
       pendingDockets: pendingDocketsReducer,

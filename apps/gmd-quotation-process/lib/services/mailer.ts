@@ -5,6 +5,8 @@ import nodemailer, { type Transporter } from "nodemailer";
 export type PbgMailInput = {
   to: string | string[];
   cc?: string | string[];
+  /** Replies go here instead of the sending address. */
+  replyTo?: string;
   subject: string;
   html: string;
   text: string;
@@ -33,6 +35,11 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
 /** True when the minimum SMTP settings are present. */
 export function isSmtpConfigured(): boolean {
   return Boolean(env("SMTP_HOST") && env("SMTP_USER") && env("SMTP_PASS"));
+}
+
+/** The address mails go out from, or null when SMTP is not set up. */
+export function mailFromAddress(): string | null {
+  return isSmtpConfigured() ? (env("MAIL_FROM") ?? env("SMTP_USER") ?? null) : null;
 }
 
 function fromAddress(): string {
@@ -125,6 +132,7 @@ export async function sendPbgMail(input: PbgMailInput): Promise<PbgMailResult> {
       from: fromAddress(),
       to: input.to,
       cc: input.cc,
+      replyTo: input.replyTo,
       subject: input.subject,
       html: input.html,
       text: input.text,

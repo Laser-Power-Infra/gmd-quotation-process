@@ -1610,3 +1610,46 @@ model UtilitySetting {
   updatedBy String
   updatedAt DateTime @updatedAt
 }
+
+// Drawing follow-ups (@gmd/drawing-followups): what we know about the drawing approval of one contract.
+// contractNo is the normalised key (upper case, single spaces); day columns are yyyy-mm-dd text (IST).
+// approvalNeeded, hold: Yes | No.
+model DrawingFollowUp {
+  contractNo     String   @id
+  approvalNeeded String   @default("Yes")
+  hold           String   @default("No")
+  drawingNo      String?
+  submittedOn    String?
+  contactName    String?
+  toEmail        String?
+  ccEmail        String?
+  remindersSent  Int      @default(0)
+  lastReminderOn String?
+  remarks        String?
+  updatedBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// Every reminder mail the weekly job built. status: SENT | FAILED | DRY_RUN
+model DrawingFollowUpLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  day       String
+  status    String
+  error     String?
+  toEmail   String
+  contracts String[] @default([])
+  subject   String
+  body      String
+
+  @@index([day])
+}
+
+// Settings, one row per key: live, cc, replyTo.
+model DrawingFollowUpSetting {
+  key       String   @id
+  value     String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}

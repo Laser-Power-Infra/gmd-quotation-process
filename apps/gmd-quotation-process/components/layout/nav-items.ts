@@ -12,6 +12,7 @@ export const NAV: NavEntry[] = [
     items: [
       { label: "Contract Review", href: "/contract_review" },
       { label: "Drawings", href: "/drawings" },
+      { label: "Drawing Follow-ups", href: "/drawing_followups" },
       { label: "Stock Allocation", href: "/stock_allocation" },
       { label: "Indent Checking", href: "/indent_listing" },
       { label: "BIS Status", href: "/bis-status" },

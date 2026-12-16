@@ -167,6 +167,7 @@
     "@gmd/accounts-summary": "workspace:*",
     "@gmd/inspection-calls": "workspace:*",
     "@gmd/utility-approvals": "workspace:*",
+    "@gmd/drawing-followups": "workspace:*",
     "@gmd/purchase": "workspace:*",
     "@gmd/service-orders": "workspace:*",
     "@gmd/stock-allocation": "workspace:*",

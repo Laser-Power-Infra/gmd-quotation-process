@@ -118,6 +118,14 @@ test('recordJobRun logs a failed write and never throws, so the job still succee
   assert.match(String(logged[0][0]), /ledger.*db down/)
 })
 
+test('a weekly job is stale after 8 days, not 24 hours', async () => {
+  const { syncHealthOf } = await import('../schedular_function/job-heartbeat.js')
+  const now = new Date('2026-12-23T09:00:00Z')
+  const at = (days: number) => syncHealthOf([{ tabKey: 'job:drawing-followups', syncedAt: new Date(now.getTime() - days * 86_400_000) }], ['drawing-followups'], now)[0].status
+  assert.equal(at(7), 'OK')
+  assert.equal(at(9), 'STALE')
+})
+
 test('SYNC_JOBS is exactly the scheduled jobs: every infra conf plus pbg-reminders', async () => {
   const { SYNC_JOBS } = await import('../schedular_function/job-heartbeat.js')
   const confs = fs.readdirSync(path.join(DIR, 'infra')).filter((f) => f.endsWith('.conf')).map((f) => f.slice(0, -'.conf'.length))

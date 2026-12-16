@@ -21,6 +21,7 @@ export const SYNC_JOBS = [
   "docket-auto-link",
   "docket-creation",
   "docket-followup",
+  "drawing-followups",
   "erp-contract-no",
   "execution-tracking",
   "inspection-calls",
@@ -47,6 +48,10 @@ export type SyncHealthRow = {
   status: "OK" | "STALE" | "NEVER";
 };
 
+/** Jobs that run once a week: stale after 8 days, not 24 h. */
+const WEEKLY: ReadonlySet<string> = new Set<SyncJob>(["drawing-followups"]);
+const WEEKLY_STALE_MS = 8 * 24 * 3_600_000;
+
 const KEY = "job:";
 
 /** Stamps a successful run. Never throws: a failed heartbeat write must not fail the job. */
@@ -64,13 +69,14 @@ export async function recordJobRun(job: SyncJob, totalRows = 0): Promise<void> {
   }
 }
 
-/** One row per job: NEVER without a heartbeat, STALE after 24 h (the shared syncStale rule), else OK. */
+/** One row per job: NEVER without a heartbeat, STALE after 24 h (the shared syncStale rule; 8 days for a weekly job), else OK. */
 export function syncHealthOf(rows: { tabKey: string; syncedAt: Date }[], jobs: readonly string[], now: Date): SyncHealthRow[] {
   const last = new Map(rows.map((r) => [r.tabKey, r.syncedAt]));
   return jobs.map((job) => {
     const lastRun = last.get(KEY + job);
     if (!lastRun) return { job, lastRun: null, ageHours: null, status: "NEVER" };
-    const status = isSyncStale(lastRun, now.getTime()) ? "STALE" : "OK";
+    const stale = WEEKLY.has(job) ? now.getTime() - lastRun.getTime() > WEEKLY_STALE_MS : isSyncStale(lastRun, now.getTime());
+    const status = stale ? "STALE" : "OK";
     return { job, lastRun, ageHours: (now.getTime() - lastRun.getTime()) / 3_600_000, status };
   });
 }

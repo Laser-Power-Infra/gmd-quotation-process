@@ -31,6 +31,7 @@ every 2 hours. All are staggered so no two heavy ones collide.
 | Execution Tracking sync | `POST /api/scheduler/execution-tracking` | `execution-tracking-sync` | `SALE_BILL` (+ the local `acc_master`); step 2: `MC`, `PROD ORDER DUMP`, `PROD ENTRY DUMP` -> `McRegisterLine`, `ProductionRegisterLine` |
 | PBG sheet sync *(every 1.2h)* | `POST /api/scheduler/pbg` | `pbg-sync` | PBG sheet tab → `PbgData` |
 | PBG reminder emails *(daily, 09:00 IST)* | `POST /api/scheduler/pbg-reminders` | `pbg-reminders` | `PbgData`, `PbgReminderLog` -> direct SMTP |
+| Drawing-approval reminders *(Wednesdays, 14:41 IST)* | `POST /api/scheduler/drawing-followups` | `drawing-followups` | `ContractReview`, `DrawingFollowUp` -> direct SMTP (off until switched on at `/drawing_followups`) |
 | C Batch marks | `POST /api/scheduler/c-batch` | `c-batch-sync` | `ITEM MASTER ERP` |
 | Website price push *(hourly, :55)* | `POST /api/scheduler/website-prices` | `website-prices-sync` | `RawMaterial.erpItemCode` + `cost` -> website `POST /api/purchase-prices/sync` (read-only here) |
 | ERP Contract No sync | `POST /api/scheduler/erp-contract-no` | `erp-contract-no-sync` | `SALE_BILL`, `MC` |

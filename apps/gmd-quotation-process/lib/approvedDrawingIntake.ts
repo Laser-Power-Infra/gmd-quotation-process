@@ -78,7 +78,7 @@ const SELECT = {
 
 export async function runIntake(intake: Intake): Promise<IntakeResult> {
   const live: ReviewLine[] = await tenderPrisma.contractReview.findMany({
-    where: { status: { equals: "Live", mode: "insensitive" } }, select: SELECT,
+    where: { OR: [{ status: null }, { status: "" }] }, select: SELECT, // live = STATUS blank
   });
   const knownItems = new Set(live.map((l) => l.item?.trim()).filter((i): i is string => !!i));
 
