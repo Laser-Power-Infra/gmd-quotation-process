@@ -10,6 +10,7 @@
     "./types": "./src/types.ts",
     "./view": "./src/lib/view.ts",
     "./tree": "./src/ui/graph_flow/tree.ts",
+    "./approved-drawings": "./src/lib/approvedDrawings.ts",
     "./columns": "./src/lib/columns.ts",
     "./validation": "./src/lib/contractValidation.ts",
     "./pn-rating": "./src/lib/pnRatingMatcher.ts",
