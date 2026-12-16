@@ -1,5 +1,6 @@
 "use client";
 
+import { isInternalStorageUrl } from "@gmd/dashboard/lib/storedFile";
 import MultiSelectFilter from "@gmd/ui/components/multi-select-filter";
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { RefreshCw, Loader2 } from "lucide-react";
@@ -300,11 +301,13 @@ export function ContractReviewPage({
       size: file.size,
     });
     if (!start.success || !start.data) return start;
-    const put = await fetch(start.data.uploadUrl, {
-      method: "PUT",
-      body: file,
-      headers: { "Content-Type": file.type },
-    }).catch(() => null);
+    const put = isInternalStorageUrl(start.data.uploadUrl)
+      ? null
+      : await fetch(start.data.uploadUrl, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": file.type },
+        }).catch(() => null);
     if (!put?.ok) {
       const form = new FormData();
       form.set("file", file);

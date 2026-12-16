@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { prisma as tenderPrisma } from "@gmd/db-tender";
+import { browserFileUrl, isInternalStorageUrl } from "@gmd/dashboard/lib/storedFile";
 import { drivePreviewUrl, driveViewUrl } from "@gmd/dashboard/lib/driveLink";
 
 // A stand-in bucket: PUT stores, HEAD reads back, DELETE removes.
@@ -18,8 +19,10 @@ const s3 = createServer(async (req, res) => {
     res.setHeader("Content-Type", found.type);
     res.setHeader("Content-Length", req.headers["x-amz-decoded-content-length"] ?? found.body.length);
   }
-  res.statusCode = req.method === "HEAD" && !found ? 404 : 200;
-  res.end();
+  const reading = req.method === "HEAD" || req.method === "GET";
+  if (req.method === "GET" && found) res.setHeader("Content-Type", found.type);
+  res.statusCode = reading && !found ? 404 : 200;
+  res.end(req.method === "GET" ? found?.body : undefined);
 });
 let server: typeof import("../src/server/index");
 before(async () => {
@@ -99,5 +102,30 @@ test("only links to one Google Drive file are accepted", () => {
     "javascript:alert(1)",
   ]) {
     assert.equal(driveViewUrl(bad), null, bad);
+  }
+});
+
+test("a file on a Docker-only bucket host opens through the app", async () => {
+  assert.equal(
+    browserFileUrl("http://minio:9000/docs/contract-review/SD26Y-3/1-GAD.pdf"),
+    "/api/stored-files/contract-review/SD26Y-3/1-GAD.pdf",
+  );
+  for (const open of ["https://x.storage.example.com/b/contract-review/a/1.pdf", "http://192.168.1.5:9000/b/k.pdf", ""]) {
+    assert.equal(isInternalStorageUrl(open), false);
+    assert.equal(browserFileUrl(open), open);
+  }
+
+  const { storedFileResponse } = await import("../src/server/s3");
+  rows.d = { contractNo: "SD26Y-4", diagramUrl: null };
+  await server.uploadDiagramViaServer("d", pdf());
+  const segments = new URL(String(rows.d.diagramUrl)).pathname.split("/").slice(2);
+  const ok = await storedFileResponse(segments);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Content-Type"), "application/pdf");
+  assert.match(await ok.text(), /%PDF-1\.4 test/);
+
+  assert.equal((await storedFileResponse(["contract-review", "SD26Y-4", "none.pdf"])).status, 404);
+  for (const bad of [["secrets", "a.pdf"], ["contract-review", "..", "a.pdf"], ["contract-review"], ["contract-review", "a/b"]]) {
+    assert.equal((await storedFileResponse(bad)).status, 400, bad.join("/"));
   }
 });

@@ -4,6 +4,7 @@ import {
   PutObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
+  GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -151,5 +152,36 @@ export async function headObject(
     return { size: res.ContentLength ?? 0, contentType: res.ContentType ?? "" };
   } catch {
     return null;
+  }
+}
+
+const SERVED_FOLDERS = new Set(["contract-review", "gmd-update"]);
+
+/** The file at this key as an HTTP response. Only drawing and attachment folders are served. The caller checks access. */
+export async function storedFileResponse(segments: string[]): Promise<Response> {
+  const headers = { "X-Content-Type-Options": "nosniff" };
+  const safe = segments.length > 1 && segments.every((s) => /^[\w.-]+$/.test(s) && !/^\.+$/.test(s));
+  if (!safe || !SERVED_FOLDERS.has(segments[0])) {
+    return new Response("Invalid file", { status: 400, headers });
+  }
+  try {
+    const res = await s3Client.send(
+      new GetObjectCommand({ Bucket: getBucket(), Key: segments.join("/") }),
+    );
+    // Anything else (HTML, SVG) could run script on our origin, so it downloads instead.
+    const inline = ALLOWED_ATTACHMENT_TYPES.has(res.ContentType ?? "");
+    return new Response(res.Body!.transformToWebStream(), {
+      headers: {
+        ...headers,
+        "Content-Type": inline ? res.ContentType! : "application/octet-stream",
+        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${segments.at(-1)}"`,
+        "Cache-Control": "private, max-age=300",
+      },
+    });
+  } catch (error) {
+    const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (status === 404) return new Response("File not found", { status: 404, headers });
+    console.error("[stored-files] read failed:", error);
+    return new Response("Failed to load file", { status: 502, headers });
   }
 }

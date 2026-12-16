@@ -28,6 +28,7 @@ import {
 import { parseGmdDate, CANONICAL_DATE } from "@gmd/ui/lib/dateParse";
 import { format } from "date-fns";
 import { drivePreviewUrl } from "../lib/driveLink";
+import { browserFileUrl } from "../lib/storedFile";
 import { cellCompare, compareDates } from "../lib/tableSort";
 import DebouncedSearchInput from "./DebouncedSearchInput";
 import Pagination from "./Pagination";
@@ -214,7 +215,7 @@ function ItemImageCell({
   drawingUrl?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const drawingHref = drawingUrl && isUrl(drawingUrl) ? drawingUrl : "";
+  const drawingHref = drawingUrl && isUrl(drawingUrl) ? browserFileUrl(drawingUrl) : "";
   const hasDrawing = drawingHref !== "";
   if (images.length === 0 && !hasDrawing) {
     return (
@@ -379,7 +380,7 @@ function ItemImageCell({
 }
 
 function AttachmentCell({
-  url,
+  url: storedUrl,
   onUpload,
   onClear,
   onLink,
@@ -400,6 +401,7 @@ function AttachmentCell({
 }) {
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const url = browserFileUrl(storedUrl);
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState("");
   const [linking, setLinking] = useState(false);
@@ -585,7 +587,7 @@ function AttachmentCell({
               className="h-7 px-2 gap-1 text-[11px]"
               onClick={(e) => {
                 e.stopPropagation();
-                navigator.clipboard.writeText(url);
+                navigator.clipboard.writeText(new URL(url, window.location.href).href);
                 toast.success("Link copied");
               }}
             >
