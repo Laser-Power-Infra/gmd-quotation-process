@@ -13,6 +13,7 @@ import { makeImageKey } from "./imageKey";
 import { oneClickAccess } from "./oneClickAccess";
 import { reverseAuctionPrefix } from "./docketEmailTemplate";
 import { approvalTerm } from "./commercialTerms";
+import { getOfferOtherTerm } from "./offerOtherTerm";
 
 function extractDriveFileId(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -256,6 +257,7 @@ export async function assembleOfferData(
         warranty: `The warranty shall be valid as per the standard maintenance clause on our website and to the maximum period of ${months} months from the date of supply.`,
         approval: approvalTerm(totalItemwiseValue),
         deliveryDestination: dbEnquiry.state || "",
+        otherTerms: dbEnquiry.id ? await getOfferOtherTerm(dbEnquiry.id) : "",
         items,
         totalItemwiseValue,
       };

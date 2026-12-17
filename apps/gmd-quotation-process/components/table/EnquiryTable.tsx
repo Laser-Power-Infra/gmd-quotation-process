@@ -4685,6 +4685,45 @@ function triggerDownload(base64: string, fileName: string, mimeType = "applicati
   URL.revokeObjectURL(url);
 }
 
+/** Free-text term 8 of this docket's offer: printed in the PDF, the Excel and the mail. Read only when opened. */
+function OfferOtherTerm({ enquiryId, docketNumber }: { enquiryId: string; docketNumber: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const open = async () => {
+    setNote("…");
+    const { getOfferOtherTermAction } = await import("@/app/actions/offerTerm");
+    const r = await getOfferOtherTermAction(enquiryId);
+    if (r.success && "data" in r) { setText(r.data); setNote(""); } else setNote(r.error || "Could not read");
+  };
+  const save = async () => {
+    setNote("…");
+    const { setOfferOtherTermAction } = await import("@/app/actions/offerTerm");
+    const r = await setOfferOtherTermAction(enquiryId, text ?? "");
+    if (r.success && "data" in r) { setText(null); setNote("Saved"); } else setNote(r.error || "Not saved");
+  };
+  if (text === null) {
+    return (
+      <button type="button" onClick={open} title="Extra term printed as term 8 of this offer" className="text-[9px] font-medium text-muted-foreground hover:underline cursor-pointer whitespace-nowrap">
+        Other term{note ? ` (${note})` : ""}
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <textarea
+        aria-label={`Other term for docket ${docketNumber}`}
+        value={text}
+        maxLength={600}
+        rows={3}
+        onChange={(e) => setText(e.target.value)}
+        className="w-36 rounded border border-border bg-background px-1 py-0.5 text-[10px] text-foreground"
+      />
+      <button type="button" onClick={save} className="text-[9px] font-bold text-blue-600 dark:text-blue-300 hover:underline cursor-pointer">Save term</button>
+      {note && <span className="text-[8px] text-muted-foreground">{note}</span>}
+    </div>
+  );
+}
+
 function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: EnquiryItemData[] }) {
   const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string>("");
@@ -4777,6 +4816,8 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
     </label>
   );
 
+  const otherTerm = <OfferOtherTerm enquiryId={enquiry.id} docketNumber={enquiry.docketNumber} />;
+
   // Frozen/disabled states before idle render
   if (!access.allowed) {
     const isFrozen = apm === "Yes" && !!generatedAt;
@@ -4789,6 +4830,7 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
         {isFrozen && generatedAt && <span className="text-[8px] text-muted-foreground">{new Date(generatedAt as any).toLocaleString()}</span>}
         {isNo && <span className="text-[8px] text-muted-foreground">APM=No blocks offer</span>}
         {exWorksToggle}
+        {otherTerm}
       </div>
     );
   }
@@ -4819,6 +4861,7 @@ function OfferPdfCell({ enquiry, items }: { enquiry: EnquiryData; items: Enquiry
         {apm === "Yes" && !generatedAt && <span className="text-[8px] text-amber-600 dark:text-amber-300 font-medium">One-time only</span>}
         {(!apm || apm === "") && <span className="text-[8px] text-muted-foreground">Unlimited (APM empty)</span>}
         {exWorksToggle}
+        {otherTerm}
       </div>
     );
   }

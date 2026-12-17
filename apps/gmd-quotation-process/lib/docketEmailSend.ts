@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { serializeEnquiry } from "@/lib/costCalculator";
+import { getOfferOtherTerm } from "@/lib/offerOtherTerm";
 import { buildDocketEmailHtml, buildDocketEmailSubject, buildItemsClause, DOCKET_EMAIL_SENDING_STALE_MS } from "@/lib/docketEmailTemplate";
 import { isBlockedPartyEmail, mergeMandatoryCc } from "@/lib/enquiryEmailParty";
 import { DOCKET_EMAIL_ALWAYS_CC, sendDocketEmailViaN8n } from "@/lib/services/n8nEmail";
@@ -124,6 +125,7 @@ export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions
       paymentTerms: enquiry.paymentTerms || "",
       freight: `F.O.R. Site${state ? ` (${state})` : ""}`,
       deliverySchedule,
+      otherTerms: await getOfferOtherTerm(enquiryId),
       leftOut: opts.leftOut,
       pdfUrl: pdfRes.driveUrl ?? "",
       fileName: pdfRes.fileName || `${enquiry.docketNumber}.pdf`,

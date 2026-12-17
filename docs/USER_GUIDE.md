@@ -234,7 +234,7 @@ flowchart TD
 4. Enter **VA%** and **Quoted Rate**.
 5. Set **Validation** to **Yes**.
 6. An admin sets **APM** to Yes, or leaves it empty.
-7. In the **Offer PDF** column click **Generate PDF**. Tick **Ex-Works** if needed. The file downloads in your browser.
+7. In the **Offer PDF** column click **Generate PDF**. Tick **Ex-Works** if needed. **Other term** adds one extra term for this docket (term 8 of the offer, also in the mail). The file downloads in your browser.
 8. In the **Send Email** column tick **✓** to approve.
 9. Click **Send**. If the docket has no linked mail thread, a box offers **Send as new mail**.
 

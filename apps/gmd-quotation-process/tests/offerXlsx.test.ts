@@ -140,3 +140,9 @@ test('an item with no quantity (null, 0, "0") is left out of the offer; serial n
   const out = await assembleOfferData({} as never, enquiry as never, { withImages: false })
   assert.deepEqual(out.items.map((i: any) => [i.itemName, i.slNo, i.quantity]), [['a', 1, 2], ['e', 2, 3]])
 })
+
+test('the docket\'s own extra term is printed only when there is one', () => {
+  const text = (d: OfferLetterTemplateData) => JSON.stringify(XLSX.utils.sheet_to_json(XLSX.read(buildOfferXlsx(d), { type: 'buffer' }).Sheets['Offer'], { header: 1 }))
+  assert.match(text({ ...DATA, otherTerms: 'Supervision extra at actuals' }), /8\. Other Terms :","Supervision extra at actuals/)
+  assert.doesNotMatch(text(DATA), /Other Terms/)
+})

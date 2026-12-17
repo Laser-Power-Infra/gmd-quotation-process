@@ -75,6 +75,7 @@ function letterSheet(d: OfferLetterTemplateData): XLSX.WorkSheet {
     [],
     [T.termsTitle],
     ...T.termLabels.map((label, i) => [label, terms[i] ?? ""]),
+    ...(d.otherTerms ? [["8. Other Terms :", d.otherTerms]] : []),
     [],
     ...T.signoff.map((t) => [t]),
     [],

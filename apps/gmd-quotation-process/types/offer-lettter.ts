@@ -70,6 +70,9 @@ export interface OfferLetterTemplateData {
   /** Terms & Conditions - Delivery Destination. Same as PDF. */
   deliveryDestination: string;
 
+  /** Terms & Conditions - Other Terms (term 8). The row is left out when blank. */
+  otherTerms?: string;
+
   /** Base64 data URL of the company logo */
   logoDataUrl?: string;
 

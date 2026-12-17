@@ -33,6 +33,8 @@ export interface DocketEmailData {
   paymentTerms?: string;
   freight?: string;
   deliverySchedule?: string;
+  /** The docket's own extra term, as term 8 of the PDF. */
+  otherTerms?: string;
   /** Enquired items this offer does not cover yet (no cost); named so the client does not read the offer as complete. */
   leftOut?: string[];
   /** Public URL of the Offer PDF (Drive "anyone with link" link). */
@@ -107,7 +109,8 @@ export function buildDocketEmailHtml(data: DocketEmailData): string {
     termRow("Freight", data.freight),
     termRow("Taxes/GST", "AS PER OFFER"),
     termRow("Delivery Schedule", data.deliverySchedule),
-    termRow("Validity of Offer", "30 days"),
+    termRow("Validity of Offer", "60 days"), // same as the price term of the offer PDF
+    termRow("Other Terms", data.otherTerms),
   ].join("");
 
   return `<!DOCTYPE html>
