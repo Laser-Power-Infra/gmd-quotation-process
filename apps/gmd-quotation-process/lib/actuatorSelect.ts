@@ -18,6 +18,8 @@ export const NO_TFW = "no imported (TFW) data for this size";
 export const NO_TFW_FLANGE = "adaptor: the imported (TFW) data has no top flange for this size – type the adaptor amount in the Actuator dialog";
 export const IMPORTED_FLAG = "Imported (TFW) data";
 export const PN_ESTIMATE = "torque estimated, no MAPPING row";
+/** Wafer rising stem knife gate, working pressure 2 kg/cm2: Nm by DN (supplier, 17 Dec 2026). No figure came for DN150, so the DN200 one is used; smaller sizes stay pending. */
+const KGV_TORQUE: Record<number, number> = { 150: 300, 200: 300, 250: 450, 300: 500 };
 const PN_FACTOR: Record<string, number> = { PN25: 25 / 16, PN30: 25 / 16, PN40: 40 / 16 };
 
 /** Makes a customer accepts, by party name (Puja, 17 Nov: "only AUMA is acceptable to Kalpataru"). The automatic pick stays inside them. */
@@ -122,7 +124,10 @@ export function selectActuator(i: SelectInput, m: Master, free: Map<string, numb
   const factor = !imported && !exact && /^SLUICE/.test(type ?? "") ? PN_FACTOR[pn ?? ""] : undefined;
   const pn16 = factor ? m.mappings.find((r) => r.mapKey === `${type}|${dn}|PN16`) : undefined;
   const scaled: Row | undefined = pn16 && num(pn16.requiredTorque) != null ? { ...pn16, mapKey: i.mapKey, requiredTorque: Math.round(num(pn16.requiredTorque)! * factor!) } : undefined;
-  const row = exact ?? scaled;
+  // Knife gate with no row of its own: the supplier's torque table, until the sheet gets its rows.
+  const kgvNm = !imported && !exact && type === "KGV" && pn === "PN16" ? KGV_TORQUE[Number(dn)] : undefined;
+  const kgv: Row | undefined = kgvNm ? { mapKey: i.mapKey, requiredTorque: kgvNm, valveFlange: "F14" } : undefined;
+  const row = exact ?? scaled ?? kgv;
   // No approved-make list is recorded: a BOQ text naming one make only gets that make; naming both or neither, the cheaper.
   const named = ["Rotork", "AUMA"].filter((mk) => new RegExp(`\\b${mk}\\b`, "i").test(i.text));
   const handMake = ["Rotork", "AUMA"].find((mk) => same(i.make, mk));
@@ -138,7 +143,7 @@ export function selectActuator(i: SelectInput, m: Master, free: Map<string, numb
     status: "PENDING", mapKey: i.mapKey, valveType, dn: dn ? Number(dn) : null, pn, qty: i.qty, requiredTorque, actNeed: null,
     topFlange: imp ? imp.valveFlange : str(row?.valveFlange), act: null, gb: null, adaptor: null, assembly: null, time: null, timeLimit,
     aumaRequired: wanted.length === 1 && wanted[0] === "AUMA",
-    flags: [...(imported ? [IMPORTED_FLAG] : []), ...(handMake ? [HAND_MAKE] : []), ...(scaled ? [`${PN_ESTIMATE} (PN16 x ${pn === "PN40" ? "40" : "25"}/16)`] : [])],
+    flags: [...(imported ? [IMPORTED_FLAG] : []), ...(handMake ? [HAND_MAKE] : []), ...(scaled ? [`${PN_ESTIMATE} (PN16 x ${pn === "PN40" ? "40" : "25"}/16)`] : []), ...(kgv ? [`${PN_ESTIMATE} (knife gate supplier data at 2 kg/cm2${Number(dn) < 200 ? ", DN200 value" : ""}; top flange F14 assumed)`] : [])],
   };
   if (/special/i.test(str(row?.gearbox) ?? "")) return { selection: { ...sel, status: "OEM RFQ", flags: [SPECIAL_OEM] }, missing: [] };
 

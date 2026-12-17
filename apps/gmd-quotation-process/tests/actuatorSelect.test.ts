@@ -287,3 +287,11 @@ test('old-stock actuator (old wiring diagram): a hand-typed one is flagged for a
     assert.ok(!s.flags.includes(OLD_WD), mapKey)
   }
 })
+
+test('knife gate PN16 with no MAPPING row: the supplier torque, flagged; smaller sizes stay pending', () => {
+  const { selection: s, missing } = sel({ mapKey: 'KGV|150|PN16', make: 'Rotork' })
+  assert.deepEqual(missing, [])
+  assert.deepEqual([s.requiredTorque, s.act!.model, s.gb, s.act!.rate], [300, 'K300', null, 74461])
+  assert.ok(s.flags.some((f) => f.startsWith(PN_ESTIMATE)))
+  assert.deepEqual(sel({ mapKey: 'KGV|100|PN16' }).missing[0], 'no MAPPING row for KGV|100|PN16')
+})
