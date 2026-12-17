@@ -61,6 +61,7 @@ export const NAV: NavEntry[] = [
       { label: "Daily Accounts Summary", href: "/accounts-summary" },
       { label: "Debtor Reminders", href: "/debtor-reminders" },
       { label: "Creditors", href: "/creditors" },
+      { label: "Adjustment Entries Pending", href: "/adjustments_pending" },
       { label: "WhatsApp & Auto Quotation", href: "/whatsapp", adminOnly: true },
       { label: "Upload Image", href: "/upload-image" },
       { label: "Data Sources", href: "/data-sources" },

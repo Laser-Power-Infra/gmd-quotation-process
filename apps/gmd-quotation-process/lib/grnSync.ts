@@ -63,7 +63,18 @@ export function mapGrnRows(headers: string[], rows: string[][], tabTitle = "GRN"
     }
     records.push(rec);
   }
+  const scale = purValueScale(records);
+  if (scale !== 1) for (const r of records) if (r.purValue !== null) r.purValue = Math.round(r.purValue * scale * 100) / 100;
   return { records, skipped };
+}
+
+/**
+ * The tab gives PUR_VALUE in crore rupees (5 pcs at 60,000 = 0.03; seen 17 Dec 2026), everything that reads it expects rupees.
+ * Told apart by the median, so it keeps working if the report goes back to rupees: no real tab has a median receipt under ₹1.
+ */
+export function purValueScale(records: { purValue: number | null }[]): number {
+  const v = records.flatMap((r) => (r.purValue && r.purValue > 0 ? [r.purValue] : [])).sort((a, b) => a - b);
+  return v.length && v[v.length >> 1] < 1 ? 1e7 : 1;
 }
 
 export interface GrnSyncResult {

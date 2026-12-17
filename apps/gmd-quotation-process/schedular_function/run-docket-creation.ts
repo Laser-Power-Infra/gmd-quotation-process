@@ -23,6 +23,7 @@ import { runItemBasis } from "@/lib/itemBasis-server";
 import { proposeMissingBoms } from "@/lib/bomChange";
 import { runWaMessages } from "@/lib/waMessages-server";
 import { recordJobRun } from "./job-heartbeat";
+import { runScheduledLedgerSync } from "./ledger-sync";
 
 export type JobName = "docket-creation";
 
@@ -38,6 +39,7 @@ export type ScheduledDocketCreationResult = {
     autoQuote?: Awaited<ReturnType<typeof runAutoQuotes>>;
     bomPropose?: Awaited<ReturnType<typeof proposeMissingBoms>>;
     whatsapp?: Awaited<ReturnType<typeof runWaMessages>>;
+    ledger?: { success: boolean } | { error: string };
   };
 };
 
@@ -88,6 +90,8 @@ export async function runScheduledDocketCreation(
       steps.bomPropose = await proposeMissingBoms(job);
       steps.autoQuote = await runAutoQuotes();
       steps.whatsapp = await runWaMessages();
+      // Debtors, creditors and advances: their own job last ran on 24 Nov 2026, the sheet itself is current (Puja, 17 Dec 2026).
+      steps.ledger = await runScheduledLedgerSync().then((r) => ({ success: r.success }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));
     }
 
     const elapsedMs = Date.now() - startedAtMs;

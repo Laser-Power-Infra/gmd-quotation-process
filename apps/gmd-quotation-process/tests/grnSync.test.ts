@@ -34,3 +34,8 @@ test("mapGrnRows keeps the PO join key and parses qty/value", () => {
 test("mapGrnRows refuses a tab without the join columns", () => {
   assert.throws(() => mapGrnRows(["VRNO", "QTYRECD"], []), /ORDER_VRNO/);
 });
+
+test("PUR_VALUE given in crore is stored in rupees", () => {
+  const row = (v: string) => ["", "FAU01", "GE26O-1", "", "X", "", "", "PE26Y-00013", "1", "5", v];
+  assert.deepEqual(mapGrnRows(HEADERS, [row("0.03"), row("0.000144886"), row("1.038")]).records.map((r) => r.purValue), [300000, 1448.86, 10380000]);
+});
