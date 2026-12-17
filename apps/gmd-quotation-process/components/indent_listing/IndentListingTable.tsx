@@ -641,7 +641,7 @@ export default function IndentListingTable({
         <table
           ref={tableRef}
           className="border-collapse text-left border border-slate-400 dark:border-slate-600"
-          style={{ tableLayout: "fixed", width: totalTableWidth, minWidth: "100%" }}
+          style={{ tableLayout: "fixed", width: totalTableWidth, minWidth: "calc(100% - 2px)" }}
         >
           <colgroup>
             {LEAF_COLUMNS.map((_, idx) => (
