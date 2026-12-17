@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { MAX_PER_RUN, planAutoQuote, tooLowVsContract, type AutoPlan } from "@/lib/autoQuote";
+import { MAX_PER_RUN, planAutoQuote, saysDoNotQuote, tooLowVsContract, type AutoPlan } from "@/lib/autoQuote";
 import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
 import { basisHolds, lastBasisRun } from "@/lib/itemBasis-server";
 import { missingValidationTerms } from "@/lib/commercialTerms";
@@ -41,11 +41,18 @@ export async function loadAutoQuotePlan(from: Date, now = new Date(), only?: str
   const blockers = await loadValidationBlockers({ enquiryId: { in: dockets.map((d) => d.id) } });
   const num = (v: unknown) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.-]/g, "")); return Number.isFinite(n) ? n : null; };
   const out: AutoQuoteRow[] = [];
+  const cfg = await loadWaSettings();
+  const on = Date.parse(cfg["wa:quoteSince"]);
+  const since = cfg["wa:quoteLive"] === "true" && Number.isFinite(on) ? on : null;
   for (const d of dockets) {
     const holds: string[] = [];
     const to = (d.senderEmail ?? "").trim();
     if (!to || isBlockedPartyEmail(to)) holds.push("no client email");
-    else if (!(await findLatestLinkedThread(d.docketNumber))) holds.push("enquiry mail thread not found");
+    const linked = await findLatestLinkedThread(d.docketNumber);
+    if (!linked) { if (to) holds.push("enquiry mail thread not found"); }
+    const threadIds = [d.sourceThreadId, linked?.threadId].filter((v): v is string => !!v);
+    const mails = threadIds.length ? await prisma.docketQuotationThread.findMany({ where: { threadId: { in: threadIds } }, select: { body: true, bodyPreview: true } }) : [];
+    if (mails.some((m) => saysDoNotQuote(m.body) || saysDoNotQuote(m.bodyPreview))) holds.push("the mail says not to quote");
     const terms = missingValidationTerms(d);
     if (terms.length) holds.push(`${terms.join(", ")} blank`);
     if (d.apm === "Yes") holds.push("APM docket");
@@ -54,7 +61,7 @@ export async function loadAutoQuotePlan(from: Date, now = new Date(), only?: str
       cfSetBreakdown: i.cfSetBreakdown as { missing?: string[] } | null, actuatorBreakdown: i.actuatorBreakdown as { pending?: string[] } | null,
     })));
     const plan = planAutoQuote({
-      createdAt: d.createdAt, holds,
+      createdAt: d.createdAt, holds, pending: since === null || d.createdAt.getTime() < since,
       items: d.items.map((i) => ({
         id: i.id, name: [i.itemName, i.size && !i.itemName.includes(i.size) ? i.size : ""].filter(Boolean).join(" "), quantity: Number(i.quantity) || 0,
         cost: num(i.cost), quotedRate: num(i.quotedRate), validation: i.validation,

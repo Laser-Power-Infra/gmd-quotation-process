@@ -7,13 +7,17 @@
 import { inOfficeHours } from "./waMessages";
 
 export interface AutoItem { id: string; name: string; quantity: number; cost: number | null; quotedRate: number | null; validation: string | null; blockers: string[]; warnings: string[] }
-export interface AutoDocket { createdAt: Date; holds: string[]; items: AutoItem[] }
+/** `pending` = made before the switch was turned on: it goes only complete, never with items left out. */
+export interface AutoDocket { createdAt: Date; holds: string[]; items: AutoItem[]; pending?: boolean }
 export interface AutoPlan { action: "SEND" | "WAIT" | "HOLD"; reasons: string[]; sendIds: string[]; leftOut: string[] }
 
 const HOUR = 3_600_000;
 export const LIMIT_HOURS = 24;
 /** Most mails in one hourly run, so a wrong rule is seen before everything has gone. */
 export const MAX_PER_RUN = 10;
+/** "Not to be quoted", "do not quote", "don't send quotation" in the enquiry mail: somebody here decided against it. */
+export const saysDoNotQuote = (text: string | null | undefined): boolean =>
+  /\b(?:not\s+to\s+be\s+quoted|(?:do\s+not|don['’]?t|need\s+not|no\s+need\s+to)\s+(?:quote|send\s+(?:the\s+|any\s+)?(?:quote|quotation|offer)))\b/i.test(text ?? "");
 /** A rate far below the contract rate of the same item code is a wrong cost (a gearbox only, an old price), never a good offer. */
 export const LOW_VS_CONTRACT = 0.6;
 export const tooLowVsContract = (rate: number | null, contract: number | null): string | null =>
@@ -42,6 +46,8 @@ export function planAutoQuote(d: AutoDocket, now: Date): AutoPlan {
   }
   if (reasons.length) return plan("HOLD", reasons);
   if (items.length === 0) return plan("HOLD", ["no items"]);
+
+  if (d.pending && leftOut.length) return plan("WAIT", [`cost awaited: ${leftOut.join(", ")}`]);
 
   // The last run that is still inside the 24 hours sends what is ready.
   const lastChance = nextRun(now).getTime() > d.createdAt.getTime() + LIMIT_HOURS * HOUR;

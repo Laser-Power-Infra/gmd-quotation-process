@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nextRun, planAutoQuote, type AutoItem } from '../lib/autoQuote.js'
+import { nextRun, planAutoQuote, saysDoNotQuote, type AutoItem } from '../lib/autoQuote.js'
 import { buildDocketEmailHtml } from '../lib/docketEmailTemplate.js'
 
 const item = (id: string, o: Partial<AutoItem> = {}): AutoItem => ({ id, name: id, quantity: 1, cost: 100, quotedRate: 130, validation: null, blockers: [], warnings: [], ...o })
@@ -34,4 +34,13 @@ test('the mail names the items left out, escaped', () => {
   const base = { docketNumber: '1', pdfUrl: '', fileName: 'a.pdf' }
   assert.match(buildDocketEmailHtml({ ...base, leftOut: ['DPCV <300>'] }), /following item will be sent separately: DPCV &lt;300&gt;\./)
   assert.doesNotMatch(buildDocketEmailHtml(base), /sent separately/)
+})
+test('a docket from before the switch goes only complete', () => {
+  const late = at('2026-12-20T05:00:00Z'), items = [item('a'), item('b', { cost: null, quotedRate: null })]
+  assert.equal(planAutoQuote({ createdAt: created, holds: [], items, pending: true }, late).action, 'WAIT')
+  assert.equal(planAutoQuote({ createdAt: created, holds: [], items: [item('a')], pending: true }, late).action, 'SEND')
+})
+test('a mail that says not to quote is seen; ordinary enquiry words are not', () => {
+  for (const t of ['not to be quoted', 'Do not quote this party', "pls don't send quotation"]) assert.equal(saysDoNotQuote(t), true, t)
+  for (const t of ['Kindly quote your best price', 'rates not to be exceeded', 'Please do not forget to quote']) assert.equal(saysDoNotQuote(t), false, t)
 })
