@@ -530,29 +530,8 @@ export async function fetchContractReviewRatesAction(itemIds: string[]) {
       select: { itemCode: true, rate: true, dateOfContract: true, createdAt: true },
     });
 
-    // Build a map: itemCode â†’ best rate (most recent dateOfContract, then createdAt)
-    const bestRateMap = new Map<string, string>();
-    for (const row of contractRows) {
-      if (!row.rate) continue;
-      const prev = bestRateMap.get(row.itemCode);
-      if (!prev) {
-        bestRateMap.set(row.itemCode, row.rate);
-      } else {
-        // Replace if this row is more recent
-        const existing = contractRows.find(
-          (r) => r.itemCode === row.itemCode && r.rate === prev
-        );
-        const existingDate = existing?.dateOfContract
-          ? new Date(existing.dateOfContract).getTime()
-          : existing?.createdAt.getTime() ?? 0;
-        const rowDate = row.dateOfContract
-          ? new Date(row.dateOfContract).getTime()
-          : row.createdAt.getTime();
-        if (rowDate > existingDate) {
-          bestRateMap.set(row.itemCode, row.rate);
-        }
-      }
-    }
+    const { crKey, newestCrRates, pdVariance } = await import("@/lib/crRates");
+    const bestRateMap = newestCrRates(contractRows);
 
     // 3b. Cost code ref source. Queried separately from the rate rows above and
     //     on purpose: the rate map keys off raw strings with a case-sensitive
@@ -606,7 +585,7 @@ export async function fetchContractReviewRatesAction(itemIds: string[]) {
 
     for (const item of items) {
       if (!item.erpItemCode) continue;
-      const rate = bestRateMap.get(item.erpItemCode);
+      const rate = bestRateMap.get(crKey(item.erpItemCode));
 
       // Sparse write: the rate and the cost code ref are resolved
       // independently, so an item with no matching rate row can still get a
@@ -614,16 +593,8 @@ export async function fetchContractReviewRatesAction(itemIds: string[]) {
       const data: Record<string, string | null> = {};
 
       if (rate !== undefined) {
-        let pdVal: string | null = null;
-        if (rate && item.productCost != null) {
-          const cr = parseFloat(String(rate).replace(/,/g, ""));
-          const pc = Number(item.productCost);
-          if (!isNaN(cr) && !isNaN(pc) && pc !== 0) {
-            pdVal = `${(((cr - pc) / pc) * 100).toFixed(2)}%`;
-          }
-        }
         data.contractReviewRate = rate;
-        data.pdcostValidation = pdVal;
+        data.pdcostValidation = pdVariance(rate, item.productCost);
       }
 
       const costRef = costRefById.get(item.id);

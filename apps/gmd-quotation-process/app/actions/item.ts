@@ -475,6 +475,9 @@ export async function updateItemFieldAction(
       }
     }
 
+    // The CR rate belongs to the code and is compared with the cost: both bring it up to date.
+    if (field === "erpItemCode" || field === "productCost") await (await import("@/lib/crRates-server")).syncCrRates({ itemIds: [itemId] });
+
     // Auto-sync availableBomIds and re-align bomId if erpItemCode was updated directly
     if (field === "erpItemCode" && updatedItem) {
       try {

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { syncCrRates } from "@/lib/crRates-server";
 import { sheets as googleSheets } from "@googleapis/sheets";
 import { getOAuthClient } from "@/lib/googleAuth";
 import { pickPreferredItemCodeRows } from "@/lib/gmd_lib/item-code-preference";
@@ -356,6 +357,7 @@ export async function lookupAndSetItemCode(
       where: { id: itemId },
       data: { erpItemCode: code },
     });
+    await syncCrRates({ itemIds: [itemId] });
   } else if (force && item.erpItemCode && bomGate) {
     // If force recompute yields null (no match or no BOM), clear stale code only when bomGate forces a gate miss
     // But per requirement, we do NOT auto-clear unless explicitly desired — keep old unless caller wants clear
@@ -521,6 +523,7 @@ export async function lookupAndSetItemCodeWithReason(
       where: { id: itemId },
       data: { erpItemCode: code },
     });
+    await syncCrRates({ itemIds: [itemId] });
     return { code };
   } else if (force && item.erpItemCode && bomGate) {
     await prisma.enquiryItem.update({
@@ -599,6 +602,7 @@ export async function refreshItemCodeForItem(itemId: string): Promise<ItemCodeRe
     where: { id: itemId },
     data: { erpItemCode: newCode },
   });
+  await syncCrRates({ itemIds: [itemId] });
   return { itemName, oldCode, code: newCode, changed: true, derivable: true };
 }
 
@@ -627,6 +631,7 @@ export async function recomputeItemCodeForValues(
       where: { id: itemId },
       data: { erpItemCode: newCode },
     });
+    await syncCrRates({ itemIds: [itemId] });
   }
   return { oldCode, newCode, changed: newCode !== oldCode };
 }

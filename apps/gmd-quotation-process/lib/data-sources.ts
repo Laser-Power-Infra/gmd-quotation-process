@@ -2272,7 +2272,7 @@ const QUOTATION_COST_SYNC: SyncOperation[] = [
       ["(Contract Review) COST CODE REF", "costRefCode", "matched case-insensitively via normalizeContractKey"],
     ),
     writePolicy:
-      "GAP-FILL ONLY on contractReviewRate. The rate lookup keys off raw strings with a case-sensitive match, which is why the cost-ref query is deliberately a separate case-insensitive call — combining them would silently change which rate rows match.",
+      "The same rate is also written without the button (lib/crRates-server.ts:syncCrRates): when an item code is set, when a docket or item is added, before Send / Generate PDF, and hourly. Sent dockets and dockets linked to a contract only get blanks filled. The rate lookup keys off raw strings with a case-sensitive match, which is why the cost-ref query is deliberately a separate case-insensitive call — combining them would silently change which rate rows match.",
     cadence: "on-demand",
   },
   {

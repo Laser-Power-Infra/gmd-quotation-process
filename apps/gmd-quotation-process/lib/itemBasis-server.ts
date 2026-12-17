@@ -1,6 +1,7 @@
 import "server-only";
 import { normalizeUtility } from "@gmd/contract-review/utility-master";
 import { prisma } from "@/lib/prisma";
+import { syncCrRates } from "@/lib/crRates-server";
 import { applyDetailChanges, proposeBlankDetails } from "@/lib/detailsFill-server";
 import { BASIS_RUN, BASIS_SHOWN, basisIsCurrent, basisReasons, decideBasis, type BasisRun, type PastSupply } from "@/lib/itemBasis";
 import { maybeUpdateProductCostFromNewCode } from "@/lib/itemBomSync";
@@ -101,6 +102,7 @@ export async function basisHolds(enquiryId: string): Promise<string[]> {
  * in the background, and say what; the next press goes through. Null = go ahead. A long first run is finished in the background.
  */
 export async function basisStop(enquiryId: string): Promise<string | null> {
+  await syncCrRates({ enquiryId }); // the CR rate is there before every quotation
   const WAIT = Symbol();
   const rec = await Promise.race([ensureItemBasis(enquiryId), new Promise<typeof WAIT>((r) => setTimeout(() => r(WAIT), 70_000))]);
   if (rec === WAIT) return "Not sent yet. The data sheet is still being read. Press Send again in two minutes.";

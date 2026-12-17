@@ -20,6 +20,7 @@ import { runPendingDocketDedupe, type PendingDocketDedupeResult } from "./docket
 import { JobAlreadyRunningError } from "./run-gmd-update";
 import { runAutoQuotes } from "@/lib/autoQuote-server";
 import { runItemBasis } from "@/lib/itemBasis-server";
+import { syncCrRates } from "@/lib/crRates-server";
 import { proposeMissingBoms } from "@/lib/bomChange";
 import { runWaMessages } from "@/lib/waMessages-server";
 import { recordJobRun } from "./job-heartbeat";
@@ -36,6 +37,7 @@ export type ScheduledDocketCreationResult = {
     creation?: PendingDocketCreationResult;
     dedupe?: PendingDocketDedupeResult;
     itemBasis?: Awaited<ReturnType<typeof runItemBasis>>;
+    crRates?: Awaited<ReturnType<typeof syncCrRates>>;
     autoQuote?: Awaited<ReturnType<typeof runAutoQuotes>>;
     bomPropose?: Awaited<ReturnType<typeof proposeMissingBoms>>;
     whatsapp?: Awaited<ReturnType<typeof runWaMessages>>;
@@ -83,6 +85,8 @@ export async function runScheduledDocketCreation(
 
     // Every new docket's items are decided from its data sheet, else the standard, else past supply: before any BOM or quotation.
     if (!options.dryRun) steps.itemBasis = await runItemBasis();
+    // CR rate of every quotation item, before a quotation is planned from it (Puja, 17 Dec 2026).
+    if (!options.dryRun) steps.crRates = await syncCrRates();
 
     // These three sit here because this job is known to run every hour on the live server; `bom-mast` had never run there
     // (Sync Health, 17 Dec 2026). None of them throws; each has its own switch on /whatsapp, off by default.

@@ -2405,7 +2405,7 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
         <table
         ref={tableRef}
         className="enq-table border-collapse text-left border border-border"
-        style={{ tableLayout: "fixed", width: totalTableWidth }}
+        style={{ tableLayout: "fixed", width: totalTableWidth, minWidth: "100%" }}
       >
         <colgroup>
           <col style={{ width: SELECT_COL_WIDTH }} />

@@ -270,7 +270,7 @@ function Matrix({ columns, codes, rows, marks, refreshing, header }: {
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
       <LoadingBar active={refreshing} />
       <div aria-busy={refreshing} className="min-h-0 flex-1 overflow-auto overscroll-contain">
-        <table className="border-separate border-spacing-0 text-[13px] leading-tight">
+        <table className="min-w-full border-separate border-spacing-0 text-[13px] leading-tight">
           <thead className="sticky top-0 z-20">
             <tr>
               {columns.map((c) => (

@@ -206,6 +206,8 @@ export async function createNewEnquiryAction(formData: {
       console.warn("[createNewEnquiryAction] contractNo sync skipped:", e);
     }
 
+    await (await import("@/lib/crRates-server")).syncCrRates({ enquiryId: created.id });
+
     // Refetch the fully updated enquiry with calculated costs
     const finalEnquiry = await prisma.enquiry.findUnique({
       where: { id: created.id },
@@ -362,6 +364,7 @@ export async function addItemsAction(formData: {
 
     const { basisInBackground } = await import("@/lib/itemBasis-server");
     await basisInBackground(formData.enquiryId);
+    await (await import("@/lib/crRates-server")).syncCrRates({ enquiryId: formData.enquiryId });
 
     const createdItems = await prisma.enquiryItem.findMany({
       where: { enquiryId: formData.enquiryId },
@@ -612,6 +615,7 @@ export async function updateEnquiryItemAction(formData: {
         erpItemCode,
       },
     });
+    await (await import("@/lib/crRates-server")).syncCrRates({ itemIds: [formData.itemId] });
     // CF set child follows the valve's Others/size/MOC/PN/quantity (skips children and frozen enquiries itself).
     await ensureCfSetItem(formData.itemId, { resetMoc: resolved.moc !== item.moc });
     // Typed Product Cost on a linked actuated item is the valve cost: add the parts (or leave pending). Also covers Op Type / DN / PN edits.

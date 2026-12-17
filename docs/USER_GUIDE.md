@@ -179,6 +179,8 @@ Many pages show **Last synced: date and time** in the header, and some have a **
 
 Reset Filters, Validation filter, **Export Excel**, **Import Excel**, **Auto-Fill Blanks**, **Fetch Item Codes**, **Fetch Actuator**, **Update BOM Costs**, **Fetch CR Rates**, **Sync Available Stock**.
 
+The Contract Review rate needs no button: it is filled when an item gets its code, when a docket or item is added, before Send / Generate PDF, and every hour. It is the rate of the newest contract for that item code; an item with no code, or whose code was never in a contract, stays blank. Sent dockets keep the rate they had.
+
 Saved column views are **Pricing**, **Follow-up** and **Commercial**. The **Columns** picker (shown when Analytics is on) hides or shows columns.
 
 ### The docket cell
