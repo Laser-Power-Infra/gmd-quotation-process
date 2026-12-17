@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { hasRealDocketNo, isPurchaseOrderMail } from "@/lib/docketPending";
 import { extractEmailsFromValue, isExternalEmail } from "@/lib/enquiryEmailParty";
 import { isThreadOfDocket, splitDocketList } from "@/lib/docketThreadMatch";
-import { pickEnquiryThread, threadStartedAt, type ThreadOption } from "@/lib/docketThreadLink";
+import { importClientThreads } from "@/lib/gmailThreads-server";
+import { isUnansweredOffer, pickEnquiryThread, threadStartedAt, type ThreadOption } from "@/lib/docketThreadLink";
 
 /**
  * Docket -> enquiry mail thread, kept in UtilitySetting (`docketThread:<enquiryId>`): the mail import rewrites
@@ -76,16 +77,20 @@ export async function listThreadOptions(enquiryId: string): Promise<ThreadOption
   const enquiry = await prisma.enquiry.findUnique({ where: { id: enquiryId }, select: { senderEmail: true } });
   const email = usable(enquiry?.senderEmail ?? null);
   if (!email) return [];
+  await importClientThreads([{ emails: [email], days: 60 }]);
   return (await threadsOf([email], 120)).map((t) => toOption(t, email))
     .sort((a, b) => (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0)).slice(0, 15);
 }
+
+/** `mails`: conversations read from Gmail and saved; null when Gmail could not be read. */
+export interface AutoLinkResult { checked: number; linked: string[]; mails: { read: number; saved: number } | null }
 
 /**
  * Links dockets that have no mail thread yet to the client's enquiry mail, when the subject line leaves no doubt.
  * One docket when `enquiryId` is given, else every docket of the last 60 days. Never throws.
  */
-export async function autoLinkDocketThreads(opts: { enquiryId?: string } = {}): Promise<{ checked: number; linked: string[] }> {
-  const out = { checked: 0, linked: [] as string[] };
+export async function autoLinkDocketThreads(opts: { enquiryId?: string } = {}): Promise<AutoLinkResult> {
+  const out: AutoLinkResult = { checked: 0, linked: [], mails: null };
   try {
     const all = await prisma.enquiry.findMany({
       where: { createdAt: { gte: new Date(Date.now() - (AUTO_DAYS + 30) * DAY) } },
@@ -103,8 +108,12 @@ export async function autoLinkDocketThreads(opts: { enquiryId?: string } = {}): 
         if (on.has(threadId) && !isThreadOfDocket(on.get(threadId), [d.docketNumber])) await linkDocketThread(d, threadId, "auto");
       }
     }
-    const named = await prisma.docketQuotationThread.findMany({ where: { docketNo: { not: null } }, select: { docketNo: true } });
-    const namedText = named.map((n) => n.docketNo);
+    // The mails come straight from Gmail: the last 3 days of every docket client, 30 days back for a new docket.
+    const fresh = all.filter((e) => (opts.enquiryId ? e.id === opts.enquiryId : !links.has(e.id) && e.createdAt.getTime() >= Date.now() - 4 * DAY));
+    const emailsOf = (list: typeof all) => [...new Set(list.map((e) => usable(e.senderEmail)).filter((v): v is string => !!v))].slice(0, 200);
+    out.mails = await importClientThreads([{ emails: emailsOf(fresh), days: 30 }, ...(opts.enquiryId ? [] : [{ emails: emailsOf([...all].reverse()), days: 3 }])]);
+    const named = await prisma.docketQuotationThread.findMany({ where: { docketNo: { not: null } }, select: { docketNo: true, subject: true, msgCount: true } });
+    const namedText = named.filter((n) => !isUnansweredOffer(n)).map((n) => n.docketNo);
     const open = all.filter((e) => !links.has(e.id) && !e.sourceThreadId && usable(e.senderEmail) && !namedText.some((n) => isThreadOfDocket(n, [e.docketNumber])));
     const todo = open.filter((e) => (opts.enquiryId ? e.id === opts.enquiryId : e.createdAt.getTime() >= Date.now() - AUTO_DAYS * DAY));
     out.checked = todo.length;

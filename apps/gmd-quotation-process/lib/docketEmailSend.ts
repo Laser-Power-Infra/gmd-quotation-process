@@ -51,7 +51,8 @@ export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions
     let linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
     if (!linkedThread) {
       const { autoLinkDocketThreads } = await import("@/lib/docketThreadLink-server");
-      if ((await autoLinkDocketThreads({ enquiryId })).linked.length) linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
+      await autoLinkDocketThreads({ enquiryId });
+      linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
     }
     if (!linkedThread && !allowNoThread) {
       return {

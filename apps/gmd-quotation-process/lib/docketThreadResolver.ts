@@ -5,6 +5,7 @@ import {
   type LinkedThreadCandidate,
 } from "./docketThreadMatch";
 
+import { isUnansweredOffer } from "./docketThreadLink";
 import { getLinkedThreadId } from "./docketThreadLink-server";
 
 const SELECT = { threadId: true, docketNo: true, date: true, updatedAt: true, msgCount: true, subject: true } as const;
@@ -49,7 +50,8 @@ export async function findLatestLinkedThread(
   const byId = async (threadId: string | null | undefined) => (threadId ? prisma.docketQuotationThread.findUnique({ where: { threadId }, select: SELECT }) : null);
   return (
     (enquiry && (await byId(await getLinkedThreadId(enquiry.id)))) ||
-    pickLatestLinkedThread(candidates, docketNumber) ||
-    (await byId(enquiry?.sourceThreadId))
+    pickLatestLinkedThread(candidates.filter((t) => !isUnansweredOffer(t)), docketNumber) ||
+    (await byId(enquiry?.sourceThreadId)) ||
+    pickLatestLinkedThread(candidates, docketNumber)
   );
 }

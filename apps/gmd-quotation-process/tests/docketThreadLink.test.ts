@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isOwnOfferSubject, pickEnquiryThread, subjectKey, threadStartedAt, type ThreadOption } from '../lib/docketThreadLink.js'
+import { enquiryThreadFields, isOwnOfferSubject, isUnansweredOffer, pickEnquiryThread, subjectKey, threadStartedAt, type ThreadOption } from '../lib/docketThreadLink.js'
 
 const docketAt = new Date('2026-12-16T06:00:00Z')
 const opt = (o: Partial<ThreadOption> = {}): ThreadOption => ({
@@ -29,4 +29,16 @@ test('mails after the docket, older than 30 days, of another docket, or our own 
   assert.equal(pickEnquiryThread([opt({ docketNo: 'GMD/2026-27/1' })], docketAt), null)
   assert.ok(isOwnOfferSubject('Re: Offer - GMD/2026-27/677'))
   assert.equal(pickEnquiryThread([opt({ subject: 'Revised Offer - GMD/2026-27/677' })], docketAt), null)
+})
+
+test('a Gmail conversation names its docket only when there is exactly one in it', () => {
+  const t = { threadId: '1', subject: 'Enquiry', sender: 'a', to: 'b', cc: '', date: '2026-12-16T05:44:24Z', msgCount: 2, files: [] as string[], body: 'Please refer-GMD/2026-27/676' }
+  assert.equal(enquiryThreadFields(t).docketNo, 'GMD/2026-27/676')
+  assert.equal(enquiryThreadFields({ ...t, body: t.body + ' and GMD/2026-27/431' }).docketNo, null)
+  assert.equal(enquiryThreadFields({ ...t, body: 'PFA', files: ['ODISHA_X_GMD_2026_27_0187.pdf'] }).docketNo, 'GMD/2026-27/187')
+})
+
+test('our own unanswered offer mail is not the conversation to continue', () => {
+  assert.ok(isUnansweredOffer({ subject: 'Offer - GMD/2026-27/677', msgCount: 1 }))
+  assert.ok(!isUnansweredOffer({ subject: 'Offer - GMD/2026-27/664', msgCount: 5 }))
 })
