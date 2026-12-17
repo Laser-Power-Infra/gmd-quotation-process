@@ -30,6 +30,12 @@ function extractDriveFileId(url: string | null | undefined): string | null {
   return null;
 }
 
+/** "Offer For Supply under @ <utility, else project>"; without either the sentence ends at "Supply". */
+const offerSubject = (utility?: string | null, project?: string | null) => {
+  const under = (utility ?? "").trim() || (project ?? "").trim();
+  return under ? `Offer For Supply under @ ${under}` : "Offer For Supply";
+};
+
 export type OfferFormat = "pdf" | "xlsx";
 
 /** The docket with its items, by id or else by docket number. Read only. */
@@ -250,7 +256,7 @@ export async function assembleOfferData(
         docketNo: dbEnquiry.docketNumber,
         state: dbEnquiry.state || "",
         partyName: dbEnquiry.partyName,
-        subject: `${reverseAuctionPrefix(options?.raRound)}Offer For Supply under @ ${dbEnquiry.utility || ""}`,
+        subject: `${reverseAuctionPrefix(options?.raRound)}${offerSubject(dbEnquiry.utility, dbEnquiry.projectReference)}`,
         price: `The Quoted prices are on ${dbEnquiry.priceExWorks ? "Ex-Works" : "Firm"} basis, valid for 60days.`,
         paymentTerms: dbEnquiry.paymentTerms || "",
         inspection: dbEnquiry.inspection || "",
