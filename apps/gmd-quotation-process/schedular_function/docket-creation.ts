@@ -29,6 +29,7 @@
  * header-only docket, exactly as before.
  */
 
+import { allLinkedThreads } from "@/lib/docketThreadLink-server";
 import { prisma } from "@/lib/prisma";
 import { getFiscalPrefix, nextDocketSerials } from "@/lib/docketNumber";
 import { termsForParty } from "@/lib/commercialTerms";
@@ -178,7 +179,8 @@ export async function runPendingDocketCreation(
         select: { sourceThreadId: true },
       })
     : [];
-  const docketed = new Set(alreadyLinked.map((e) => e.sourceThreadId));
+  // Dockets made by hand are tied to their enquiry mail by lib/docketThreadLink, not by sourceThreadId.
+  const docketed = new Set([...alreadyLinked.map((e) => e.sourceThreadId), ...(await allLinkedThreads()).values()]);
   const pending = candidates.filter(
     (t) =>
       !docketed.has(t.threadId) &&

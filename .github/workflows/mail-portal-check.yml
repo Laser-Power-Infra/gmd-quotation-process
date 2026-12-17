@@ -38,7 +38,7 @@ jobs:
           }
           Show
           if ($env:RESTART -eq "true") {
-            foreach ($n in "match_emails_backend", "match_emails_agent") { docker restart $n | Out-Null; Write-Host "restarted $n (exit $LASTEXITCODE)" }
+            foreach ($n in "match_emails_backend", "match_emails_frontend", "match_emails_agent") { docker restart $n | Out-Null; Write-Host "restarted $n (exit $LASTEXITCODE)" }
             Start-Sleep -Seconds 120
             Write-Host "---- after restart ----"
             Show

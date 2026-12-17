@@ -82,11 +82,12 @@ export async function runScheduledDocketCreation(
   try {
     console.log(`\n########## [SCHEDULER] ${job} start ${startedAt} ##########`);
 
-    steps.creation = await runPendingDocketCreation({ dryRun: options.dryRun ?? false });
-    steps.dedupe = await runPendingDocketDedupe({ dryRun: options.dryRun ?? false });
-
     // Docket made by hand or from a forward: find the client's enquiry mail by its subject line, so every mail replies there (Puja, 17 Dec 2026).
     if (!options.dryRun) steps.threadLinks = await autoLinkDocketThreads();
+    // First, so a mail whose docket somebody already made is never docketed again.
+
+    steps.creation = await runPendingDocketCreation({ dryRun: options.dryRun ?? false });
+    steps.dedupe = await runPendingDocketDedupe({ dryRun: options.dryRun ?? false });
 
     // Every new docket's items are decided from its data sheet, else the standard, else past supply: before any BOM or quotation.
     if (!options.dryRun) steps.itemBasis = await runItemBasis();
