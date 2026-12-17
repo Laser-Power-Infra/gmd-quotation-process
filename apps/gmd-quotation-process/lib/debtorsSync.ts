@@ -53,13 +53,16 @@ export function parseAmount(raw: string): number | null {
   return n;
 }
 
-/** Sheet dates are DD-MM-YYYY. Stored as UTC midnight so the day never shifts. */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** Sheet dates are DD-MM-YYYY, or DD-mon-YYYY since the report changed on 24 Nov 2026. Stored as UTC midnight so the day never shifts. */
 export function parseSheetDate(raw: string): Date | null {
   const text = raw.trim();
   if (text === "") return null;
-  const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(text);
-  if (!m) throw new Error(`not a DD-MM-YYYY date: "${raw}"`);
-  const [, dd, mm, yyyy] = m;
+  const m = /^(\d{1,2})-(\d{1,2}|[a-z]{3})-(\d{4})$/i.exec(text);
+  const mm = m && (/^\d/.test(m[2]) ? Number(m[2]) : MONTHS.indexOf(m[2].toLowerCase()) + 1);
+  if (!m || !mm) throw new Error(`not a DD-MM-YYYY or DD-mon-YYYY date: "${raw}"`);
+  const [, dd, , yyyy] = m;
   const date = new Date(Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd)));
   if (date.getUTCDate() !== Number(dd)) throw new Error(`invalid date: "${raw}"`);
   return date;

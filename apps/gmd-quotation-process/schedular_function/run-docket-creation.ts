@@ -90,7 +90,7 @@ export async function runScheduledDocketCreation(
       steps.bomPropose = await proposeMissingBoms(job);
       steps.autoQuote = await runAutoQuotes();
       steps.whatsapp = await runWaMessages();
-      // Debtors, creditors and advances: their own job last ran on 24 Nov 2026, the sheet itself is current (Puja, 17 Dec 2026).
+      // Debtors, creditors and advances: hourly, so entries adjusted in the ERP leave the pending list the same day (Puja, 17 Dec 2026).
       steps.ledger = await runScheduledLedgerSync().then((r) => ({ success: r.success }), (e) => ({ error: e instanceof Error ? e.message : String(e) }));
     }
 

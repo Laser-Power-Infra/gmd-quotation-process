@@ -34,6 +34,12 @@ test('parseSheetDate: DD-MM-YYYY to UTC midnight, blank is null', () => {
   assert.throws(() => parseSheetDate('2023-03-22'), /DD-MM-YYYY/)
   assert.throws(() => parseSheetDate('31-02-2023'), /invalid date/)
 })
+test('parseSheetDate: DD-mon-YYYY, the style of the sheet since 24 Nov 2026', () => {
+  assert.equal(parseSheetDate('22-mar-2023')?.toISOString(), '2023-03-22T00:00:00.000Z')
+  assert.equal(parseSheetDate('16-Dec-2026')?.toISOString(), '2026-12-16T00:00:00.000Z')
+  assert.throws(() => parseSheetDate('31-feb-2023'), /invalid date/)
+  assert.throws(() => parseSheetDate('12-abc-2023'), /DD-mon-YYYY/)
+})
 
 test('mapDebtorRow maps every column to its Debtor field', () => {
   const result = mapDebtorRow(rowWith({}), idx)
