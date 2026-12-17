@@ -10,6 +10,8 @@ import type { OfferLetterTemplateData } from "@/types/offer-lettter";
 export interface SendDocketOptions {
   userId: string;
   allowNoThread?: boolean;
+  /** Mail thread picked in the Send dialog; the docket is linked to it and the offer goes there. */
+  threadId?: string;
   revised?: boolean;
   reverseAuction?: boolean;
   /** Only these lines go in the offer (auto quotation); all of them when left out. */
@@ -42,7 +44,15 @@ export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions
     // none, refuse (code NO_THREAD) unless the caller opted into a plain new
     // email via allowNoThread.
     const { findLatestLinkedThread } = await import("@/lib/docketThreadResolver");
-    const linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
+    if (opts.threadId) {
+      const { linkDocketThread } = await import("@/lib/docketThreadLink-server");
+      await linkDocketThread(enquiry, opts.threadId, userId);
+    }
+    let linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
+    if (!linkedThread) {
+      const { autoLinkDocketThreads } = await import("@/lib/docketThreadLink-server");
+      if ((await autoLinkDocketThreads({ enquiryId })).linked.length) linkedThread = await findLatestLinkedThread(enquiry.docketNumber);
+    }
     if (!linkedThread && !allowNoThread) {
       return {
         success: false,

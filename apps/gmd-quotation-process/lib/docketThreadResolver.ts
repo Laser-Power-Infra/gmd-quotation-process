@@ -5,6 +5,10 @@ import {
   type LinkedThreadCandidate,
 } from "./docketThreadMatch";
 
+import { getLinkedThreadId } from "./docketThreadLink-server";
+
+const SELECT = { threadId: true, docketNo: true, date: true, updatedAt: true, msgCount: true, subject: true } as const;
+
 export { pickLatestLinkedThread } from "./docketThreadMatch";
 export type { LinkedThreadCandidate } from "./docketThreadMatch";
 
@@ -35,16 +39,17 @@ export async function findLatestLinkedThread(
         ? { contains: needle, mode: "insensitive" }
         : { not: null },
     },
-    select: {
-      threadId: true,
-      docketNo: true,
-      date: true,
-      updatedAt: true,
-      msgCount: true,
-      subject: true,
-    },
+    select: SELECT,
     orderBy: [{ date: "desc" }, { updatedAt: "desc" }],
   });
 
-  return pickLatestLinkedThread(candidates, docketNumber);
+  // Picked by a person or by the subject line (docketThreadLink) first, then the thread that names the docket,
+  // then the mail the docket was created from.
+  const enquiry = await prisma.enquiry.findUnique({ where: { docketNumber }, select: { id: true, sourceThreadId: true } });
+  const byId = async (threadId: string | null | undefined) => (threadId ? prisma.docketQuotationThread.findUnique({ where: { threadId }, select: SELECT }) : null);
+  return (
+    (enquiry && (await byId(await getLinkedThreadId(enquiry.id)))) ||
+    pickLatestLinkedThread(candidates, docketNumber) ||
+    (await byId(enquiry?.sourceThreadId))
+  );
 }

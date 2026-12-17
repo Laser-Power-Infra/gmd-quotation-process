@@ -1,5 +1,6 @@
 "use client";
 
+import { listDocketThreadOptionsAction } from "@/app/actions/enquiry";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, ChevronDown, ChevronRight, Search, Download, Upload, Edit2, Sparkles, Percent, Plus, RefreshCw, DollarSign, Trash2, X, PackageCheck, ExternalLink, ImageIcon, Check, Mail, Loader2, History, AlertTriangle } from "lucide-react";
 import Image from "next/image";
@@ -4905,6 +4906,8 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [noThreadOpen, setNoThreadOpen] = useState(false);
+  /** The client's mail conversations to reply in; null while loading. */
+  const [threadOptions, setThreadOptions] = useState<{ threadId: string; subject: string; docketNo: string; msgCount: number; date: string }[] | null>(null);
   // A rate changed after the last send: default the next mail to "Revised".
   const [revised, setRevised] = useState(!!enquiry.offerRevised);
   useEffect(() => { if (enquiry.offerRevised) setRevised(true); }, [enquiry.offerRevised]);
@@ -4943,11 +4946,11 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
     }
   };
 
-  const doSend = async (allowNoThread: boolean) => {
+  const doSend = async (allowNoThread: boolean, threadId?: string) => {
     setSending(true);
     const toastId = toast.loading("Sending email...");
     try {
-      await dispatch(sendDocketEmail({ enquiryId: enquiry.id, allowNoThread, revised, reverseAuction: raArmed })).unwrap();
+      await dispatch(sendDocketEmail({ enquiryId: enquiry.id, allowNoThread, revised, reverseAuction: raArmed, threadId })).unwrap();
       toast.success("Email sent.", { id: toastId });
       setNoThreadOpen(false);
       setRevised(false);
@@ -4956,7 +4959,10 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
       // No linked thread: let the user decide to send it as a new mail instead.
       if (e && typeof e === "object" && (e as { code?: string }).code === "NO_THREAD") {
         toast.dismiss(toastId);
+        setThreadOptions(null);
         setNoThreadOpen(true);
+        const res = await listDocketThreadOptionsAction(enquiry.id).catch(() => null);
+        setThreadOptions(res && res.success ? res.data : []);
         return;
       }
       const msg =
@@ -5098,13 +5104,32 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-foreground">
-              No linked email thread
+              Which mail should this offer reply to?
             </DialogTitle>
           </DialogHeader>
-          <p className="py-2 text-sm text-muted-foreground">
-            This docket isn&apos;t linked to a Gmail thread, so the quotation
-            can&apos;t be sent as a reply. Send it as a new email instead?
+          <p className="pt-2 text-sm text-muted-foreground">
+            Pick the client&apos;s enquiry mail. The offer goes as a reply under the same subject line, so both
+            sides find it in one conversation.
           </p>
+          <div className="max-h-72 space-y-1 overflow-y-auto py-2">
+            {threadOptions === null && <p className="text-sm text-muted-foreground">Loading the client&apos;s mails…</p>}
+            {threadOptions?.length === 0 && <p className="text-sm text-muted-foreground">No mail from {to} in the last 120 days.</p>}
+            {threadOptions?.map((o) => (
+              <button
+                key={o.threadId}
+                type="button"
+                disabled={sending}
+                onClick={() => void doSend(false, o.threadId)}
+                className="block w-full cursor-pointer rounded border border-border px-3 py-2 text-left hover:bg-muted disabled:opacity-50"
+              >
+                <span className="block text-sm font-medium text-foreground">{o.subject || "(no subject)"}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {new Date(o.date).toLocaleDateString("en-GB")} · {o.msgCount} mail{o.msgCount === 1 ? "" : "s"}
+                  {o.docketNo ? ` · ${o.docketNo}` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
           <DialogFooter className="pt-2 border-t border-border flex justify-end gap-2">
             <DialogClose render={<Button type="button" variant="outline" size="sm" disabled={sending} />}>
               Cancel
@@ -5112,6 +5137,7 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
             <Button
               type="button"
               size="sm"
+              variant="outline"
               disabled={sending}
               onClick={() => void doSend(true)}
             >

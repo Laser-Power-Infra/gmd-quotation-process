@@ -1111,6 +1111,19 @@ export async function updateEnquiryFieldAction(
   }
 }
 
+/** The client's recent mail conversations, for the Send dialog when the docket has no linked thread. */
+export async function listDocketThreadOptionsAction(enquiryId: string) {
+  await requireAccess();
+  const denied = await loginRequired(); if (denied) return denied;
+  try {
+    const { listThreadOptions } = await import("@/lib/docketThreadLink-server");
+    const data = (await listThreadOptions(enquiryId)).map((o) => ({ threadId: o.threadId, subject: o.subject, docketNo: o.docketNo, msgCount: o.msgCount, date: (o.lastAt ?? o.startedAt).toISOString() }));
+    return { success: true as const, data };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : "Could not load the client's mails." };
+  }
+}
+
 /**
  * Sends the docket's quotation email through the n8n Gmail webhook.
  *
@@ -1131,6 +1144,7 @@ export async function sendDocketEmailAction(
   allowNoThread = false,
   revised = false,
   reverseAuction = false,
+  threadId?: string,
 ) {
   await requireAccess();
   const denied = await loginRequired(); if (denied) return denied;
@@ -1147,7 +1161,7 @@ export async function sendDocketEmailAction(
     if (stop) return { success: false, error: stop };
 
     const { sendDocketEmail } = await import("@/lib/docketEmailSend");
-    return await sendDocketEmail(enquiryId, { userId, allowNoThread, revised, reverseAuction });
+    return await sendDocketEmail(enquiryId, { userId, allowNoThread, revised, reverseAuction, threadId });
   } catch (error: any) {
     console.error("Error sending docket email:", error);
     return { success: false, error: error.message || "Failed to send the docket email." };

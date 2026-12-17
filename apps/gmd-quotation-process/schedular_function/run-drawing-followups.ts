@@ -19,7 +19,7 @@ export function runScheduledDrawingFollowups(): Promise<ScheduledDrawingFollowup
     const t0 = Date.now();
     const result = await runDrawingFollowups(async ({ to, cc, subject, text }, replyTo) => {
       if (!isSmtpConfigured()) return "SMTP is not set up on the server.";
-      const res = await sendPbgMail({ to, cc, subject, text, replyTo: replyTo ?? undefined, html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(text)}</div>` });
+      const res = await sendPbgMail({ to, cc, subject, text, replyTo: replyTo ?? undefined, threadKey: `drawing|${[...to].sort().join(",")}|${subject}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(text)}</div>` });
       return res.ok ? null : (res.error ?? "Mail was not accepted.");
     });
     console.log(`[scheduler] ${JOB} ${JSON.stringify(result)}`);

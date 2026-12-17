@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { isBlockedPartyEmail, mergeMandatoryCc } from "@/lib/enquiryEmailParty";
+import { findLatestLinkedThread } from "@/lib/docketThreadResolver";
 import { DOCKET_EMAIL_ALWAYS_CC } from "@/lib/services/n8nEmail";
 import { sendTechEvalFollowupViaN8n } from "@/lib/services/n8nTechEvalFollowup";
 import {
@@ -75,5 +76,6 @@ export async function queueTechnicalEvaluationFollowup(enquiryId: string): Promi
     subject,
     html,
     markedAt: new Date().toISOString(),
+    threadId: (await findLatestLinkedThread(enquiry.docketNumber))?.threadId ?? "",
   });
 }

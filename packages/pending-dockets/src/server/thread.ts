@@ -73,11 +73,14 @@ export function requestSnippet(body: string | null, bodyPreview: string | null):
 }
 
 const LASER_ENTRY = "laserentry.four@gmail.com";
+/** Our own desks. The first message is the request itself (often a forward by one of them), so only later ones are answers. */
+const OWN_DESK = /@gmdalui\.co\.in|@laserpowerinfra\.com/i;
 
-/** Laser Entry answered on the thread: as the sender, in a message block, or in a quoted From: line. */
+/** We answered on the thread: Laser Entry anywhere, or one of our own addresses after the first message (offers sent by the app included). */
 export function repliedByLaserEntry(sender: string | null, bodyText: string, messages: ParsedMessage[]): boolean {
   if ((sender || "").toLowerCase().includes(LASER_ENTRY)) return true;
   if (messages.some((m) => `${m.senderName} ${m.senderEmail || ""}`.toLowerCase().includes("laserentry"))) return true;
+  if (messages.slice(1).some((m) => OWN_DESK.test(m.senderEmail || ""))) return true;
   return /From:\s*[^<\n\r]*<?([a-zA-Z0-9._%+-]*laserentry[a-zA-Z0-9._%+-]*@[a-zA-Z0-9.-]+)>?/i.test(bodyText);
 }
 

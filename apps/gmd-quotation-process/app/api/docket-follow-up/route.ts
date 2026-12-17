@@ -1,4 +1,5 @@
 import { denyIfNoAccess } from "@/lib/access";
+import { allLinkedThreads } from "@/lib/docketThreadLink-server";
 import { NextResponse } from "next/server";
 import { Prisma } from "@gmd/db-quotation";
 import { prisma } from "@/lib/prisma";
@@ -535,6 +536,8 @@ async function buildResponse(debug: boolean) {
         orderStatus: true,
         closureStatus: true,
         projectReference: true,
+        emailSentBy: true,
+        sourceThreadId: true,
         attachments: { select: { url: true, name: true } },
       },
     });
@@ -690,10 +693,17 @@ async function buildResponse(debug: boolean) {
 
     // Resolve which threads belong to which docket once, up front. Knowing the
     // set lets us load the full message bodies for just those threads.
+    const rowIdByThreadId = new Map(prepared.map((t) => [t.threadId, t.id]));
+    const linkedThreads = await allLinkedThreads();
     const matchedIdsByEnquiry: number[][] = [];
     const neededThreadIds = new Set<number>();
-    for (const { lookupKeys } of enquiryDocketInfo) {
+    for (const { enq, lookupKeys } of enquiryDocketInfo) {
       const ids = new Set<number>();
+      // The enquiry mail itself never names the docket: it comes from the kept link, or from the mail the docket was made of.
+      for (const threadId of [linkedThreads.get(enq.id), enq.sourceThreadId]) {
+        const id = threadId ? rowIdByThreadId.get(threadId) : undefined;
+        if (id !== undefined) ids.add(id);
+      }
       for (const k of lookupKeys) {
         const list = docketIndex.get(k);
         if (list) for (const t of list) ids.add(t.id);
@@ -761,6 +771,8 @@ async function buildResponse(debug: boolean) {
         }));
 
       // Why a docket has no email, so the pending count is diagnosable.
+      // Offer sent from the app: nothing is pending on the docket, even when the mail import has not brought that mail in.
+      const sentFromApp = !!enq.emailSentBy;
       const noMailReason: string | null = hasMail
         ? null
         : !parsed
@@ -769,7 +781,7 @@ async function buildResponse(debug: boolean) {
             ? "mentioned-only-lost-to-authoritative-docket"
             : "docket-number-absent-from-all-email-text";
 
-      if (!hasMail) {
+      if (!hasMail && !sentFromApp) {
         actionPendingCount++;
         if (debug) {
           unmatched.push({
@@ -783,7 +795,7 @@ async function buildResponse(debug: boolean) {
           });
           if (!parsed && unmatchedUnparsedFormat.length < 50) unmatchedUnparsedFormat.push(raw);
         }
-      } else withEmailCount++;
+      } else if (hasMail) withEmailCount++;
 
       const threadAttachNamesSet = new Set<string>();
       const cleanAttachLinks: Record<string, string> = {};
@@ -834,7 +846,7 @@ async function buildResponse(debug: boolean) {
         }
       }
 
-      const quotationSent = !!quoteThread;
+      const quotationSent = !!quoteThread || sentFromApp;
       const quotationSentDate = quoteThread?.date ? quoteThread.date.toISOString() : null;
       const quoteTimestamp = quoteThread?.date ? new Date(quoteThread.date).getTime() : 0;
 
@@ -974,7 +986,7 @@ async function buildResponse(debug: boolean) {
 
       if (partyReplyStatus === "AWAITING_REPLY" && daysWithoutReply != null && daysWithoutReply > 7) overdueReplyCount++;
 
-      const replyStatus = !hasMail ? "ACTION_PENDING" : partyReplyArrived ? "REPLIED" : "AWAITING_REPLY";
+      const replyStatus = !hasMail && !sentFromApp ? "ACTION_PENDING" : partyReplyArrived ? "REPLIED" : "AWAITING_REPLY";
       if (replyStatus === "REPLIED") repliedCount++;
 
       let initialSender: string = enq.partyName;
@@ -1147,7 +1159,7 @@ async function buildResponse(debug: boolean) {
         orderStatus: enq.orderStatus,
         closureStatus: enq.closureStatus,
 
-        actionPending: !hasMail,
+        actionPending: !hasMail && !sentFromApp,
         noMailReason,
         threadsCount: genuineThreads.length > 0 ? genuineThreads.length : matchedThreads.length,
         otherThreadsMentioningDocket,

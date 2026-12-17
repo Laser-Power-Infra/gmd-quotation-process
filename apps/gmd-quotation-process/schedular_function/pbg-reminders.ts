@@ -423,6 +423,8 @@ export async function runScheduledPbgReminders(
         subject: email.subject,
         html: email.html,
         text: email.text,
+        // All reminders of one party for the same stage and POs stay in one conversation.
+        threadKey: ["pbg", task.stage, task.partyKey, task.recipientKey, [...task.poNumbers].sort().join(",")].join("|"),
       });
 
       if (send.ok) {

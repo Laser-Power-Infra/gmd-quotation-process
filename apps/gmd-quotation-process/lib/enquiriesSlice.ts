@@ -249,10 +249,11 @@ export const sendDocketEmail = createAsyncThunk(
       allowNoThread = false,
       revised = false,
       reverseAuction = false,
-    }: { enquiryId: string; allowNoThread?: boolean; revised?: boolean; reverseAuction?: boolean },
+      threadId,
+    }: { enquiryId: string; allowNoThread?: boolean; revised?: boolean; reverseAuction?: boolean; threadId?: string },
     { rejectWithValue }
   ) => {
-    const result = await sendDocketEmailAction(enquiryId, allowNoThread, revised, reverseAuction);
+    const result = await sendDocketEmailAction(enquiryId, allowNoThread, revised, reverseAuction, threadId);
     if (!result.success) {
       return rejectWithValue({
         error: result.error || "Failed to send docket email",

@@ -195,6 +195,8 @@ Each docket's first cell shows the docket number, date, age in days, type and pa
 
 Words in the enquiry such as "resilient seated" stand against 2 and 3. The reason is in each item's history (clock icon). Before an offer is sent or its PDF is made, the app stops once if it corrected items, if the data sheet gives two answers, if an item has nothing to go by, if the cost still belongs to the old item, or if a data sheet is a scan it cannot read. Check the rates and press again.
 
+**Which mail the offer replies to.** Every offer, revised offer and technical-evaluation reminder goes as a reply in the client's own enquiry mail, under the client's subject line. The app finds that mail by the client's address and the subject; if the client has written under two different subjects, **Send** shows their mails and you pick one. The docket stays tied to that conversation, so its mails also show in Docket Follow Up and, once there is an order, in Contract Review's **Docket mails**. PBG and drawing reminders to one party also stay in one conversation.
+
 - A **red number badge** means some items are missing Type, MOC, Size, PN or Operation Type. Click it to see only those items.
 - **Contact missing** badge: the email or phone is blank.
 - **%** button: fetches Contract Review rates and applies the VA% rules.

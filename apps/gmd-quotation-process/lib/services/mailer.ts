@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import nodemailer, { type Transporter } from "nodemailer";
+import { prisma as tenderPrisma } from "@gmd/db-tender";
 
 export type PbgMailInput = {
   to: string | string[];
@@ -10,6 +12,8 @@ export type PbgMailInput = {
   subject: string;
   html: string;
   text: string;
+  /** Mails with the same key form one conversation: each is a reply to the last one, under the first subject. */
+  threadKey?: string;
 };
 
 export type PbgMailResult = {
@@ -124,20 +128,46 @@ function logoAttachment(): { filename: string; path: string; cid: string } | nul
   return null;
 }
 
+type MailThread = { subject: string; first: string; last: string };
+const threadSetting = (key: string) => `mailThread:${createHash("sha1").update(key.toLowerCase()).digest("hex")}`;
+
+/** Last mail of the conversation, kept in UtilitySetting. A failed read only costs the threading, not the mail. */
+async function lastInThread(key: string): Promise<MailThread | null> {
+  try {
+    const v = JSON.parse((await tenderPrisma.utilitySetting.findUnique({ where: { key: threadSetting(key) } }))?.value || "null");
+    return v && v.subject && v.first && v.last ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveThread(key: string, t: MailThread): Promise<void> {
+  const value = JSON.stringify(t);
+  await tenderPrisma.utilitySetting
+    .upsert({ where: { key: threadSetting(key) }, create: { key: threadSetting(key), value, updatedBy: "mailer" }, update: { value } })
+    .catch((e: unknown) => console.error("[mailer] thread not saved", e));
+}
+
 /** Sends one message. Never throws; the caller decides how to log a failure. */
 export async function sendPbgMail(input: PbgMailInput): Promise<PbgMailResult> {
   try {
     const logo = logoAttachment();
+    const prev = input.threadKey ? await lastInThread(input.threadKey) : null;
     const info = await getTransporter().sendMail({
       from: fromAddress(),
       to: input.to,
       cc: input.cc,
       replyTo: input.replyTo,
-      subject: input.subject,
+      subject: prev ? `Re: ${prev.subject}` : input.subject,
+      ...(prev ? { inReplyTo: prev.last, references: [...new Set([prev.first, prev.last])] } : {}),
       html: input.html,
       text: input.text,
       attachments: logo ? [logo] : undefined,
     });
+
+    if (input.threadKey && info.messageId) {
+      await saveThread(input.threadKey, { subject: prev?.subject ?? input.subject, first: prev?.first ?? info.messageId, last: info.messageId });
+    }
 
     return {
       ok: true,

@@ -17,6 +17,8 @@ export interface TechEvalFollowupPayload {
   html: string;
   /** ISO timestamp of the "Yes" mark, for logging inside n8n. */
   markedAt: string;
+  /** Mail thread of the docket; the reminder goes there as a reply. "" when none is linked. */
+  threadId: string;
 }
 
 export interface TechEvalFollowupResult {
