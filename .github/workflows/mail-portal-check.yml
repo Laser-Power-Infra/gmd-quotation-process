@@ -1,0 +1,46 @@
+name: Mail portal check
+
+# By hand only. The Match Emails Portal (repo Email-Dashboard) brings the docket mails into the GMD app; it has no
+# deploy of its own. This shows whether its containers run and, with restart on, starts them again.
+# This repository is public, so no log line is printed as it is: only states, times, counts and known error words.
+on:
+  workflow_dispatch:
+    inputs:
+      restart:
+        description: "Start / restart the mail agent and the backend"
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: State, and restart when asked
+        shell: powershell
+        env:
+          RESTART: ${{ inputs.restart }}
+        run: |
+          $names = "match_emails_agent", "match_emails_backend", "match_emails_frontend"
+          $words = "invalid_grant", "Token refresh failed", "could not locate runnable browser", "is missing or not a valid file", "Google services authenticated", "threads up-to-date", "BATCH #", "quotaExceeded", "Can't connect to MySQL", "Access denied", "Traceback", "ECONNREFUSED", "ETIMEDOUT", "Rapid Sync", "Sync Error", "No space left"
+          function Show {
+            foreach ($n in $names) {
+              $s = docker inspect -f "{{.State.Status}} | started {{.State.StartedAt}} | finished {{.State.FinishedAt}} | exit {{.State.ExitCode}} | restarts {{.RestartCount}} | oom {{.State.OOMKilled}}" $n 2>$null
+              if (-not $s) { Write-Host "$n : no such container"; continue }
+              Write-Host "$n : $s"
+              $log = cmd /c "docker logs --timestamps --tail 4000 $n 2>&1"
+              if ($log) { Write-Host "   last log line at $(([string]($log | Select-Object -Last 1)).Split(' ')[0])" }
+              foreach ($w in $words) {
+                $hit = @($log | Where-Object { ([string]$_).Contains($w) })
+                if ($hit.Count) { Write-Host "   '$w' x$($hit.Count), last at $(([string]$hit[-1]).Split(' ')[0])" }
+              }
+            }
+          }
+          Show
+          if ($env:RESTART -eq "true") {
+            foreach ($n in "match_emails_backend", "match_emails_agent") { docker restart $n | Out-Null; Write-Host "restarted $n (exit $LASTEXITCODE)" }
+            Start-Sleep -Seconds 120
+            Write-Host "---- after restart ----"
+            Show
+          }
+          exit 0
