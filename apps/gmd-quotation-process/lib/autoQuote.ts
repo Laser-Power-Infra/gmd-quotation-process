@@ -12,6 +12,12 @@ export interface AutoPlan { action: "SEND" | "WAIT" | "HOLD"; reasons: string[];
 
 const HOUR = 3_600_000;
 export const LIMIT_HOURS = 24;
+/** Most mails in one hourly run, so a wrong rule is seen before everything has gone. */
+export const MAX_PER_RUN = 10;
+/** A rate far below the contract rate of the same item code is a wrong cost (a gearbox only, an old price), never a good offer. */
+export const LOW_VS_CONTRACT = 0.6;
+export const tooLowVsContract = (rate: number | null, contract: number | null): string | null =>
+  rate! > 0 && contract! > 0 && rate! < LOW_VS_CONTRACT * contract! ? `rate ${Math.round(rate!)} is far below the contract rate ${Math.round(contract!)}` : null;
 
 /** Start of the next hourly run that falls in office hours, after the one at `now`. */
 export function nextRun(now: Date): Date {

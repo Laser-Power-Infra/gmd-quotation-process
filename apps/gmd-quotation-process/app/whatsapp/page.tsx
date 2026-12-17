@@ -26,8 +26,9 @@ export default function Page() {
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [rfqTo, setRfqTo] = useState("");
+  const [quoteFrom, setQuoteFrom] = useState("");
 
-  const show = (v: View) => { setView(v); setPhone(v.settings["wa:bomPhone"]); setName(v.settings["wa:bomName"]); setRfqTo(v.settings["wa:rfqTo"]); };
+  const show = (v: View) => { setView(v); setPhone(v.settings["wa:bomPhone"]); setName(v.settings["wa:bomName"]); setRfqTo(v.settings["wa:rfqTo"]); setQuoteFrom(v.settings["wa:quoteFrom"]); };
   useEffect(() => { void loadWaPageAction().then((r) => (r.success ? show(r.data) : setError(r.error))); void loadAutoQuoteAction().then((r) => (r.success ? setAuto(r.data) : setAutoError(r.error))); }, []);
 
   const save = async (key: WaKey, value: string) => {
@@ -67,16 +68,20 @@ export default function Page() {
           Sent from {view.sender}, Monday to Saturday, 9 am to 7 pm.
           {!view.queueReady && <span className="text-destructive"> This server has no WhatsApp connection (RABBITMQ_URL and WHATSAPP_QUEUE are not set).</span>}
         </p>
-        {toggle("wa:quoteLive", "Auto quotation", "Validates and mails the first quotation by itself within 24 hours. Items without a cost are left out and named in the mail. Covers only dockets created after this is switched on.")}
+        {toggle("wa:quoteLive", "Auto quotation", "Validates and mails the first quotation by itself within 24 hours. Items without a cost are left out and named in the mail. Covers dockets created after this is switched on, and pending ones from the day below. At most 10 mails an hour.")}
+        <section className="flex flex-wrap items-end gap-3 rounded-md border p-4">
+          <div><Label htmlFor="quote-from">Include pending dockets from</Label><Input id="quote-from" type="date" value={quoteFrom} onChange={(e) => setQuoteFrom(e.target.value)} className="mt-1 w-44" /></div>
+          <Button variant="outline" disabled={busy} onClick={async () => { await save("wa:quoteFrom", quoteFrom); setAuto(null); void loadAutoQuoteAction().then((r) => (r.success ? setAuto(r.data) : setAutoError(r.error))); }}>Save</Button>
+        </section>
         <section>
-          <h2 className="mb-2 text-sm font-semibold">{auto?.live ? "New dockets" : "Preview: dockets of the last 3 days (nothing is sent while this is off)"}</h2>
+          <h2 className="mb-2 text-sm font-semibold">{`${auto?.live ? "Dockets" : "Preview (nothing is sent while this is off): dockets"} from ${auto ? new Date(auto.from).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "..."}`}{auto && `, ${auto.rows.filter((r) => r.action === "SEND").length} ready of ${auto.rows.length}`}</h2>
           {autoError && <p className="text-sm text-destructive">{autoError}</p>}
           {!auto && !autoError && <p className="text-sm text-muted-foreground">Checking dockets...</p>}
           {auto?.rows.length === 0 && <p className="text-sm text-muted-foreground">No unsent dockets.</p>}
           <ul className="divide-y rounded-md border empty:hidden">
             {auto?.rows.map((r) => (
               <li key={r.enquiryId} className="p-3 text-sm">
-                <span className="font-medium">{r.docketNumber}</span> · {r.partyName} · {ACTION[r.action]} · {r.sendIds.length} of {r.totalItems} items costed
+                <span className="font-medium">{r.docketNumber}</span> · {r.partyName} · {ACTION[r.action]} · {r.sendIds.length} of {r.totalItems} items costed{r.value > 0 && ` · Rs ${r.value.toLocaleString("en-IN")}`}
                 {r.reasons.map((x) => <p key={x} className="mt-1 text-muted-foreground">{x}</p>)}
                 {r.action === "SEND" && r.leftOut.length > 0 && <p className="mt-1 text-muted-foreground">Left out: {r.leftOut.join("; ")}</p>}
               </li>

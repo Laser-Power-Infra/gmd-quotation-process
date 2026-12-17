@@ -216,6 +216,8 @@ export async function createNewEnquiryAction(formData: {
     });
 
     const serialized = serializeEnquiry(finalEnquiry);
+    const { basisInBackground } = await import("@/lib/itemBasis-server");
+    await basisInBackground(created.id);
     return { success: true, data: serialized };
   } catch (error: any) {
     console.error("Error creating enquiry:", error);
@@ -357,6 +359,9 @@ export async function addItemsAction(formData: {
     for (const item of items) {
       if (item.others.length > 0 && !item.parentItemId) await ensureCfSetItem(item.id);
     }
+
+    const { basisInBackground } = await import("@/lib/itemBasis-server");
+    await basisInBackground(formData.enquiryId);
 
     const createdItems = await prisma.enquiryItem.findMany({
       where: { enquiryId: formData.enquiryId },
@@ -761,6 +766,8 @@ export async function addAttachmentsAction(formData: {
     await prisma.attachment.createMany({
       data: attachmentCreates,
     });
+    const { basisInBackground } = await import("@/lib/itemBasis-server");
+    await basisInBackground(formData.enquiryId); // it may be the data sheet
 
     const updatedEnquiry = await prisma.enquiry.findUnique({
       where: { id: formData.enquiryId },
@@ -1130,6 +1137,10 @@ export async function sendDocketEmailAction(
       return { success: false, error: "You must be logged in to send this email." };
     }
     const userId = (session.user as any).id ?? (session.user as any).email ?? "unknown";
+
+    const { basisStop } = await import("@/lib/itemBasis-server");
+    const stop = await basisStop(enquiryId);
+    if (stop) return { success: false, error: stop };
 
     const { sendDocketEmail } = await import("@/lib/docketEmailSend");
     return await sendDocketEmail(enquiryId, { userId, allowNoThread, revised, reverseAuction });

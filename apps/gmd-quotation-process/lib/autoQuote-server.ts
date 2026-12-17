@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { planAutoQuote, type AutoPlan } from "@/lib/autoQuote";
+import { MAX_PER_RUN, planAutoQuote, tooLowVsContract, type AutoPlan } from "@/lib/autoQuote";
 import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
+import { basisHolds, lastBasisRun } from "@/lib/itemBasis-server";
 import { missingValidationTerms } from "@/lib/commercialTerms";
 import { evaluateCostWarnings } from "@/lib/costSanity";
 import { sendDocketEmail } from "@/lib/docketEmailSend";
@@ -16,13 +17,13 @@ import { loadWaSettings } from "@/lib/waMessages-server";
 const BY = "auto-quotation";
 const DAY_MS = 86_400_000;
 
-export interface AutoQuoteRow extends AutoPlan { enquiryId: string; docketNumber: string; partyName: string; createdAt: string; totalItems: number }
+export interface AutoQuoteRow extends AutoPlan { enquiryId: string; docketNumber: string; partyName: string; createdAt: string; totalItems: number; value: number }
 
-/** Dockets made from an enquiry mail, never sent, created on or after `from`. */
-async function candidates(from: Date) {
+/** Dockets never sent, created on or after `from`. One without its enquiry mail thread is held in the plan, not hidden. */
+async function candidates(from: Date, only?: string) {
   return prisma.enquiry.findMany({
     where: {
-      createdAt: { gte: from }, emailSentBy: null, sourceThreadId: { not: null },
+      createdAt: { gte: from }, emailSentBy: null, ...(only ? { id: only } : {}),
       AND: [
         { OR: [{ closureStatus: null }, { closureStatus: { notIn: [SENT_CLOSURE_STATUS, NOT_SENT_CLOSURE_STATUS] } }] },
         { OR: [{ duplicate: null }, { duplicate: { not: "Yes" } }] },
@@ -34,8 +35,8 @@ async function candidates(from: Date) {
 }
 
 /** What the next run would do with each docket. Read only. */
-export async function loadAutoQuotePlan(from: Date, now = new Date()): Promise<AutoQuoteRow[]> {
-  const dockets = await candidates(from);
+export async function loadAutoQuotePlan(from: Date, now = new Date(), only?: string): Promise<AutoQuoteRow[]> {
+  const dockets = await candidates(from, only);
   if (!dockets.length) return [];
   const blockers = await loadValidationBlockers({ enquiryId: { in: dockets.map((d) => d.id) } });
   const num = (v: unknown) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.-]/g, "")); return Number.isFinite(n) ? n : null; };
@@ -57,20 +58,22 @@ export async function loadAutoQuotePlan(from: Date, now = new Date()): Promise<A
       items: d.items.map((i) => ({
         id: i.id, name: [i.itemName, i.size && !i.itemName.includes(i.size) ? i.size : ""].filter(Boolean).join(" "), quantity: Number(i.quantity) || 0,
         cost: num(i.cost), quotedRate: num(i.quotedRate), validation: i.validation,
-        blockers: blockers.get(i.id)?.reasons ?? [], warnings: warnings.get(i.id) ?? [],
+        blockers: blockers.get(i.id)?.reasons ?? [], warnings: [...(warnings.get(i.id) ?? []), ...[tooLowVsContract(num(i.quotedRate), num(i.contractReviewRate))].filter((x): x is string => !!x)],
       })),
     }, now);
-    out.push({ ...plan, enquiryId: d.id, docketNumber: d.docketNumber, partyName: d.partyName, createdAt: d.createdAt.toISOString(), totalItems: d.items.length });
+    const value = d.items.filter((i) => plan.sendIds.includes(i.id)).reduce((n, i) => n + (Number(i.quantity) || 0) * (num(i.quotedRate) ?? 0), 0);
+    out.push({ ...plan, enquiryId: d.id, docketNumber: d.docketNumber, partyName: d.partyName, createdAt: d.createdAt.toISOString(), totalItems: d.items.length, value: Math.round(value) });
   }
   return out;
 }
 
-/** What the WhatsApp page previews while the switch is off: the last 3 days. */
+/** From the chosen day (pending dockets included), else from the switch. While it is off: what the page previews, the last 3 days. */
 export async function autoQuoteFrom(): Promise<{ live: boolean; from: Date }> {
   const cfg = await loadWaSettings();
   const since = Date.parse(cfg["wa:quoteSince"]);
   const live = cfg["wa:quoteLive"] === "true" && Number.isFinite(since);
-  return { live, from: live ? new Date(since) : new Date(Date.now() - 3 * DAY_MS) };
+  const chosen = Date.parse(`${cfg["wa:quoteFrom"]}T00:00:00+05:30`);
+  return { live, from: Number.isFinite(chosen) ? new Date(chosen) : live ? new Date(since) : new Date(Date.now() - 3 * DAY_MS) };
 }
 
 async function sendOne(row: AutoQuoteRow): Promise<string | null> {
@@ -104,7 +107,16 @@ export async function runAutoQuotes(now = new Date()): Promise<{ live: boolean; 
     for (const row of await loadAutoQuotePlan(from, now)) {
       if (row.action === "HOLD") out.held.push(row.docketNumber);
       if (row.action !== "SEND") continue;
-      const error = await sendOne(row);
+      if (out.sent.length >= MAX_PER_RUN) break; // the rest in the next run
+      // Data sheet, standard, past supply: read and decided before anything goes. A docket it changed is planned again next hour.
+      const had = await lastBasisRun(row.enquiryId);
+      let holds: string[];
+      try { holds = await basisHolds(row.enquiryId); } catch (e) { holds = [e instanceof Error ? e.message : String(e)]; }
+      if (holds.length || (!had && (await lastBasisRun(row.enquiryId))?.changed)) { out.held.push(row.docketNumber); continue; }
+      // Steps above can re-price a line: send only what still passes.
+      const fresh = (await loadAutoQuotePlan(from, now, row.enquiryId))[0];
+      if (fresh?.action !== "SEND") { out.held.push(row.docketNumber); continue; }
+      const error = await sendOne(fresh);
       if (error) { out.failed.push(`${row.docketNumber}: ${error}`); console.error(`[auto-quote] ${row.docketNumber}: ${error}`); }
       else out.sent.push(row.docketNumber);
     }

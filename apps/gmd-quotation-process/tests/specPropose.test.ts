@@ -28,7 +28,7 @@ test('seat and gearbox follow the data sheet, with the clause as the reason', ()
   const p = proposeFromSpec([item()], cleanRules([rule()], TEXT))
   assert.deepEqual(p.changes.map((c) => [c.field, c.newValue]), [['itemType', 'SLUICE VALVE-RESILIENT-NON-RISING'], ['operationType', 'GB']])
   assert.match(p.changes[0].reason!, /DS\.pdf, sheet 3: "SEATING RESILIENT"/)
-  assert.match(p.notes[0], /IS 9523.*IS: 1538/)
+  assert.match(p.notes[0].text, /IS 9523.*IS: 1538/)
 })
 
 test('no gearbox below the size, nothing proposed when the item already matches', () => {
@@ -51,7 +51,7 @@ test('another PN has no sheet; two sheets that disagree give a note, not a chang
   assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 2.5', pnRating: 'PN-20/25/30' })], [rule()]).unmatched.length, 1)
   const p = proposeFromSpec([item({ size: '300' })], [rule(), rule({ clauses: { seating: { value: 'METAL', quote: 'SEATING METAL' } } })])
   assert.equal(p.changes.length, 0)
-  assert.match(p.notes[0], /two answers for seating/)
+  assert.match(p.notes[0].text, /two answers for seating/)
 })
 
 test('motorised valves are proposed for checking; sizes limit a row', () => {
@@ -63,13 +63,15 @@ test('motorised valves are proposed for checking; sizes limit a row', () => {
 
 test('hand wheel on one page and a gear row on another is not a contradiction', () => {
   const op = (value: string) => rule({ clauses: { operation: { value, quote: value } } })
-  assert.deepEqual(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR'), op('MANUAL')]), { changes: [], notes: [], unmatched: [] })
+  const mix = proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR'), op('MANUAL')])
+  assert.deepEqual([mix.changes, mix.notes], [[], []])
   assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR')]).changes[0].newValue, 'GB')
   assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6', size: '80' })], [op('GEAR')]).changes.length, 0)
   // Both a motorised and a hand sheet for the size: the item name decides.
   const both = [op('ELECTRIC'), op('MANUAL')]
   assert.deepEqual(proposeFromSpec([item({ itemName: 'Motroized Sluice Valve PN 1.6' })], both).changes.map((c) => c.newValue), ['ACT'])
-  assert.deepEqual(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], both), { changes: [], notes: [], unmatched: [] })
+  const hand = proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], both)
+  assert.deepEqual([hand.changes, hand.notes], [[], []])
 })
 
 test('PN and valve reading', () => {

@@ -8,6 +8,8 @@ export const WA_DEFAULTS = {
   /** The app validates and mails the first quotation itself. `quoteSince` = when it was switched on: older dockets are left alone. */
   "wa:quoteLive": "false",
   "wa:quoteSince": "",
+  /** Pending dockets from this day (yyyy-mm-dd) are included too; blank = only dockets made after the switch. */
+  "wa:quoteFrom": "",
   /** Rate enquiry to the China suppliers for items without a cost. `rfqTo`: "Name: number" per line, number with country code. */
   "wa:rfqLive": "false",
   "wa:rfqTo": "",

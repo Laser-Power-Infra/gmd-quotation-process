@@ -39,7 +39,7 @@ import { C_BATCH_VALUE } from "@/lib/gmd_lib/verify-bom-columns";
 import { N_BATCH_VALUE } from "@/lib/gmd_lib/contract-review-columns";
 import { correctItemType } from "@/lib/itemTypePatterns";
 import { missingDetails, sizeFromName, type AutoFillChange } from "@/lib/detailsCheck";
-import { previewAutoFillAction, previewSpecAction, getItemChangeLogAction } from "@/app/actions/item";
+import { previewAutoFillAction, getItemChangeLogAction } from "@/app/actions/item";
 import AutoFillReviewDialog from "./AutoFillReviewDialog";
 import DocketRow, { type DocketRowActions } from "./DocketRow";
 import EnquiryFilterBar from "./EnquiryFilterBar";
@@ -494,9 +494,6 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
   const [autoFillStatus, setAutoFillStatus] = useState<"idle" | "running">("idle");
   const [autoFillChanges, setAutoFillChanges] = useState<AutoFillChange[] | null>(null);
   const [autoFillApplying, setAutoFillApplying] = useState(false);
-  // Set when the open review box came from the specification, not from Auto-Fill Blanks.
-  const [specInfo, setSpecInfo] = useState<{ docket: string; files: string[]; unread: string[]; notes: string[]; unmatched: string[] } | null>(null);
-  const specReading = useRef(false);
   // In-app replacement for window.confirm(): `if (!(await ask("..."))) return;`
   const [confirmState, setConfirmState] = useState<{ msg: string; resolve: (ok: boolean) => void } | null>(null);
   const ask = (msg: string) => new Promise<boolean>((resolve) => setConfirmState({ msg, resolve }));
@@ -1768,32 +1765,10 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
       } else if (result.data!.changes.length === 0) {
         toast.info("Auto-fill found nothing to change.")
       } else {
-        setSpecInfo(null)
         setAutoFillChanges(result.data!.changes)
       }
     } finally {
       setAutoFillStatus("idle")
-    }
-  }
-
-  const handleReadSpec = async (enquiryId: string, docket: string) => {
-    if (specReading.current) return;
-    specReading.current = true;
-    const id = toast.loading(`Reading the specification of ${docket}. This can take a minute.`)
-    try {
-      const res = await previewSpecAction(enquiryId)
-      if (!res.success) {
-        toast.error(res.error, { id, duration: 8000 })
-        return
-      }
-      const { changes, ...info } = res.data
-      toast.dismiss(id)
-      setSpecInfo({ docket, ...info })
-      setAutoFillChanges(changes)
-    } catch {
-      toast.error("Could not read the specification.", { id })
-    } finally {
-      specReading.current = false;
     }
   }
 
@@ -2164,7 +2139,6 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
     fieldChange: handleEnquiryFieldChange,
     addAttachments: handleAddAttachments,
     showIncomplete: () => setIncompleteOnly(true),
-    readSpec: handleReadSpec,
     edit: setEditingDocketId,
   };
   // Stable, so a memoised DocketRow is not re-rendered by unrelated table updates.
@@ -2175,7 +2149,6 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
       fieldChange: (...a) => rowCallbacks.current.fieldChange(...a),
       addAttachments: (...a) => rowCallbacks.current.addAttachments(...a),
       showIncomplete: () => rowCallbacks.current.showIncomplete(),
-      readSpec: (...a) => rowCallbacks.current.readSpec(...a),
       edit: (id) => rowCallbacks.current.edit(id),
     }),
     [],
@@ -4608,7 +4581,6 @@ export default function EnquiryTable({ dropdownOptions, autoSentDockets, autoPen
 
     <AutoFillReviewDialog
       changes={autoFillChanges}
-      spec={specInfo}
       applying={autoFillApplying}
       onApply={handleApplyAutoFill}
       onClose={() => setAutoFillChanges(null)}
@@ -4952,7 +4924,7 @@ function SendEmailCell({ enquiry }: { enquiry: EnquiryData }) {
             : typeof e === "string"
               ? e
               : "Failed to send email";
-      toast.error(msg, { id: toastId });
+      toast.error(msg, { id: toastId, duration: msg.length > 100 ? 30_000 : 6_000 });
     } finally {
       setSending(false);
     }

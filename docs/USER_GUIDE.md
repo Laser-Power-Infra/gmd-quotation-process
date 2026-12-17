@@ -185,7 +185,13 @@ Saved column views are **Pricing**, **Follow-up** and **Commercial**. The **Colu
 
 Each docket's first cell shows the docket number, date, age in days, type and party.
 
-The purple magnifier button (**Read specification**) reads the data sheets and specification files attached to the docket or to its enquiry mail. It proposes the seat and stem type, the body material and the operation (gearbox, actuator) of each item, with the line of the specification as the reason. Nothing is saved until you accept the rows. It also lists a different flange drilling standard, data sheets that disagree, items with no data sheet and files it could not read (scans). If the accepted data sheet is not on the docket, add it with the attachment button first. Check cost and VA% after applying.
+**How each item is decided (compulsory, no button).** For every new docket, and again when an item or a file is added, the app decides the seat and stem type, body material and operation of each item in this order:
+
+1. the client's data sheet or specification, if one is attached to the docket or its enquiry mail;
+2. else the standard named in the enquiry (for example IS 14846 = metal seated, BS 5163 = resilient seated);
+3. else what was supplied earlier to the same utility.
+
+Words in the enquiry such as "resilient seated" stand against 2 and 3. The reason is in each item's history (clock icon). Before an offer is sent or its PDF is made, the app stops once if it corrected items, if the data sheet gives two answers, if an item has nothing to go by, if the cost still belongs to the old item, or if a data sheet is a scan it cannot read. Check the rates and press again.
 
 - A **red number badge** means some items are missing Type, MOC, Size, PN or Operation Type. Click it to see only those items.
 - **Contact missing** badge: the email or phone is blank.
@@ -222,7 +228,7 @@ flowchart TD
 
 1. Click **New Enquiry**. The form suggests the next docket number.
 2. Fill in Docket No, Date, Party, Type, State, Payment terms, Inspection, PBG, Utility and Status. Upload at least one file and add at least one item (name and quantity). Click **Create Enquiry**.
-3. If the client sent a specification or data sheet, click **Read specification** (purple magnifier in the docket cell) and accept the right rows. Then fix items with a red badge. Use **Auto-Fill Blanks**, **Fetch Item Codes**, **Fetch Actuator**, **Update BOM Costs**, **Fetch CR Rates** and **Sync Available Stock** to fill what the system already knows.
+3. Attach the client's data sheet if it is not on the docket; the app reads it by itself. Fix items with a red badge. Use **Auto-Fill Blanks**, **Fetch Item Codes**, **Fetch Actuator**, **Update BOM Costs**, **Fetch CR Rates** and **Sync Available Stock** to fill what the system already knows.
 4. Enter **VA%** and **Quoted Rate**.
 5. Set **Validation** to **Yes**.
 6. An admin sets **APM** to Yes, or leaves it empty.

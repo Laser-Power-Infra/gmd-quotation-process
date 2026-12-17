@@ -36,6 +36,7 @@ export async function saveWaSetting(key: WaKey, raw: string, by: string): Promis
     value = phone;
   }
   if (/Live$/.test(key) && value !== "true" && value !== "false") throw new Error("Must be on or off.");
+  if (key === "wa:quoteFrom" && value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)))) throw new Error("Enter a date.");
   if (key === "wa:rfqTo") { const { bad } = parseSuppliers(value); if (bad.length) throw new Error(`Write each supplier as "Name: number with country code". Not readable: ${bad.join(", ")}`); }
   if (key === "wa:rfqLive" && value === "true" && !parseSuppliers((await loadWaSettings())["wa:rfqTo"]).list.length) throw new Error("Enter the suppliers and their numbers first.");
   if (key === "wa:bomLive" && value === "true" && !(await loadWaSettings())["wa:bomPhone"]) throw new Error("Enter the BOM person's mobile number first.");

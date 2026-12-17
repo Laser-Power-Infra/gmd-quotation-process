@@ -2,7 +2,7 @@
  * What each docket item should be as per the client's specification / technical data sheet (Puja Agarwal, 17 Dec 2026).
  * Pure rules: lib/specRead-server.ts reads the files and asks the AI for the clauses; this file throws away every clause
  * whose words are not really in the file, matches the rest to the items by valve, PN and size, and proposes changes.
- * Nothing is saved from here: the user accepts or rejects each line in the review box.
+ * lib/itemBasis.ts adds the standard and the past supply where the specification is silent.
  */
 import type { AutoFillChange } from "./detailsCheck";
 
@@ -14,7 +14,10 @@ export interface SpecClause { value: string; quote: string }
 /** One data sheet / clause set of the specification. Blank `pn` or `sizes` = it covers all of them. */
 export interface SpecRule { valve: SpecValve; pn: string[]; sizes: number[]; sheet: string; file: string; clauses: Partial<Record<SpecField, SpecClause>> }
 export interface SpecItem { id: string; itemName: string; itemType: string | null; moc: string | null; size: string | null; pnRating: string | null; operationType: string | null; parentItemId?: string | null }
-export interface SpecProposal { changes: AutoFillChange[]; notes: string[]; unmatched: string[] }
+/** `check` = a person has to decide before the offer goes; else only worth knowing. */
+export interface SpecNote { itemId: string; text: string; check: boolean }
+/** `covered` = per item, the fields the specification answers and the clause that does. */
+export interface SpecProposal { changes: AutoFillChange[]; notes: SpecNote[]; unmatched: string[]; covered: Map<string, Map<SpecField, string>> }
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -85,7 +88,8 @@ const stdNo = (s: string) => /\b(IS|BS(?:\s*EN)?|EN|ANSI|AWWA|ASME)\b[\s:.-]*([A
 
 export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecProposal {
   const changes: AutoFillChange[] = [];
-  const notes = new Set<string>();
+  const notes: SpecNote[] = [];
+  const covered: SpecProposal["covered"] = new Map();
   const unmatched: string[] = [];
   for (const it of items) {
     const valve = valveOf(it);
@@ -106,7 +110,8 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
     const pick = (f: SpecField, map: (v: string) => string = (v) => v) => {
       const found = hits.flatMap((r) => { const c = r.clauses[f]; return c ? [{ value: map(c.value), why: `${r.file}${r.sheet ? `, ${r.sheet}` : ""}: "${c.quote}"` }] : []; });
       const values = [...new Set(found.map((x) => x.value))];
-      if (values.length > 1) { notes.add(`${it.itemName}: the specification gives two answers for ${LABEL[f]} (${values.join(" / ")}). Check it by hand.`); return null; }
+      if (values.length > 1) { notes.push({ itemId: it.id, text: `${it.itemName}: the specification gives two answers for ${LABEL[f]} (${values.join(" / ")}). Check it by hand.`, check: true }); return null; }
+      if (found[0]) covered.set(it.id, (covered.get(it.id) ?? new Map()).set(f, found[0].why));
       return found[0] ?? null;
     };
     const add = (field: AutoFillChange["field"], oldValue: string | null, newValue: string, why: string, verify?: boolean) => {
@@ -142,9 +147,9 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
     // No field for the flange drilling: say so when the item name names another standard.
     const drill = pick("drilling");
     const want = drill && stdNo(drill.value), has = stdNo(/(?:drill|flang)[^,;]*/i.exec(it.itemName)?.[0] ?? "");
-    if (want && has && squash(want[2]) !== squash(has[2])) notes.add(`Flange drilling: the specification asks for ${drill.value}, the item name says ${has[0].trim()} (${it.itemName}).`);
+    if (want && has && squash(want[2]) !== squash(has[2])) notes.push({ itemId: it.id, text: `Flange drilling: the specification asks for ${drill.value}, the item name says ${has[0].trim()} (${it.itemName}).`, check: true });
   }
-  return { changes, notes: [...notes], unmatched };
+  return { changes, notes, unmatched, covered };
 }
 
 const POWERED = ["ELECTRIC", "PNEUMATIC", "HYDRAULIC"];

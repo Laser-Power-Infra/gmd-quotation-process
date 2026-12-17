@@ -9,6 +9,7 @@ import { isActuated } from "@/lib/actuatorCost";
 import { correctItemType } from "@/lib/itemTypePatterns";
 import { DETAILS_FIELDS, pnFromName, type AutoFillChange, type DetailsField } from "@/lib/detailsCheck";
 import { getDefaultVaPercent } from "@/lib/vaValidation";
+import { applyDetailChanges, proposeBlankDetails } from "@/lib/detailsFill-server";
 import { recomputeItemCodeForValues, fetchBomIdSet, refreshItemCodeForItem, syncGmdItemCodes, clearBomIdCache } from "@/lib/gmdItemCodeLookup";
 import { fetchBomRows, DIRECT_M2M, getBomEntry, getCachedBomRows, clearBomCache } from "@/lib/gmdBomCostLookup";
 import { bomProductCost, loadBomCosts } from "@/lib/bomCost-server";
@@ -1203,7 +1204,6 @@ export async function importExcelDataAction(rows: any[]) {
   }
 }
 
-const AUTOFILL_SIZE_BLANK = ["Not detectable", "Not mentioned/cant detect size"]
 
 /**
  * Auto-Fill step 1: work out what Auto-Fill would change and return it without saving,
@@ -1212,73 +1212,10 @@ const AUTOFILL_SIZE_BLANK = ["Not detectable", "Not mentioned/cant detect size"]
 export async function previewAutoFillAction(itemIds: string[]) {
   await requireAccess();
   try {
-    const items = await prisma.enquiryItem.findMany({
-      where: { id: { in: itemIds } },
-      select: { id: true, itemName: true, itemType: true, moc: true, size: true, pnRating: true, operationType: true, extension: true, bypass: true, others: true },
-    })
-
-    const changes: AutoFillChange[] = []
-    for (const item of items) {
-      const hasBlank =
-        !item.itemType ||
-        !item.moc ||
-        !item.size ||
-        AUTOFILL_SIZE_BLANK.includes(item.size) ||
-        !item.operationType ||
-        !item.extension ||
-        item.extension === "-" ||
-        !item.bypass ||
-        item.bypass === "-"
-      // Keyword-only correction runs even when nothing is blank, so skip the
-      // AI-backed resolveItemCategory for pure-correction rows to save tokens.
-      const resolved = hasBlank ? await resolveItemCategory({ itemName: item.itemName }) : null
-      const add = (field: Exclude<AutoFillChange["field"], "others">, newValue: string | null | undefined, extra: Partial<AutoFillChange> = {}) => {
-        const oldValue = item[field] ?? ""
-        if (newValue && newValue !== oldValue) {
-          changes.push({ itemId: item.id, itemName: item.itemName, field, oldValue, newValue, ...extra })
-        }
-      }
-
-      if (!item.itemType) {
-        add("itemType", resolved?.itemType, { source: resolved?.itemTypeSource })
-      } else {
-        // Fix a known-wrong item type, e.g. "Dual Plate Check Valve" stored as
-        // CHECK VALVE should become DPCV.
-        add("itemType", correctItemType(item.itemName, item.itemType), { source: "keyword" })
-      }
-      if (resolved) {
-        if (!item.moc) add("moc", resolved.moc, { source: resolved.mocSource })
-        if (!item.size || AUTOFILL_SIZE_BLANK.includes(item.size)) {
-          add("size", resolved.size !== "Not detectable" ? resolved.size : null)
-        }
-        // PN comes from the name ("PN 1.6", "16 kg/cm²"), so ask the user to verify it.
-        add("pnRating", resolved.pnRating ?? pnFromName(item.itemName), { verify: true })
-        if (!item.operationType) add("operationType", resolved.operationType)
-        if (!item.extension || item.extension === "-") add("extension", resolved.extension)
-        if (!item.bypass || item.bypass === "-") add("bypass", resolved.bypass !== "-" ? resolved.bypass : null)
-        // Text asks for flanges/fasteners/gaskets: propose the "flange" tick (never replaces the user's own ticks).
-        if (item.others.length === 0 && resolved.others[0]) {
-          changes.push({ itemId: item.id, itemName: item.itemName, field: "others", oldValue: "", newValue: resolved.others[0] })
-        }
-      }
-    }
-    return { success: true, data: { changes } }
+    return { success: true, data: { changes: await proposeBlankDetails(itemIds) } }
   } catch (error: any) {
     console.error("Error previewing auto-fill:", error)
     return { success: false, error: error.message || "Failed to preview auto-fill." }
-  }
-}
-
-/** Reads the docket's specification / data sheet and proposes type, MOC and operation per item. Saves nothing: same review box as Auto-Fill. */
-export async function previewSpecAction(enquiryId: string) {
-  await requireAccess();
-  const denied = await loginRequired(); if (denied) return denied;
-  try {
-    const { readSpecification } = await import("@/lib/specRead-server");
-    return { success: true as const, data: await readSpecification(enquiryId) };
-  } catch (error) {
-    console.error("Error reading specification:", error)
-    return { success: false as const, error: error instanceof Error ? error.message : "Could not read the specification." }
   }
 }
 
@@ -1287,50 +1224,8 @@ export async function applyAutoFillAction(changes: AutoFillChange[]) {
   await requireAccess();
   const denied = await loginRequired(); if (denied) return denied;
   try {
-    const FIELDS = ["itemType", "moc", "size", "pnRating", "operationType", "extension", "bypass", "others"]
-    const byItem = new Map<string, AutoFillChange[]>()
-    for (const c of changes) {
-      if (!FIELDS.includes(c.field)) continue // the payload comes from the client
-      byItem.set(c.itemId, [...(byItem.get(c.itemId) ?? []), c])
-    }
-
-    let updated = 0
-    for (const [itemId, list] of byItem) {
-      const data: Record<string, string | string[] | null> = {}
-      for (const c of list) {
-        data[c.field] = c.field === "others" ? [c.newValue] : c.newValue
-        if (c.field === "itemType") data.itemTypeSource = c.source ?? "keyword"
-        if (c.field === "moc") data.mocSource = c.source ?? "keyword"
-      }
-      const row = await prisma.enquiryItem.update({
-        where: { id: itemId },
-        data,
-        select: { itemType: true, moc: true, size: true, pnRating: true, operationType: true, erpItemCode: true, vaPercent: true },
-      })
-      updated++
-
-      // The item code is derived from these five fields: re-resolve it so it never
-      // keeps the code of the old size/type. A changed code invalidates the BOM pick.
-      if (list.some((c) => DETAILS_FIELDS.includes(c.field as DetailsField))) {
-        const recomputed = await recomputeItemCodeForValues(itemId, row, row.erpItemCode)
-        if (recomputed.changed) {
-          await prisma.enquiryItem.update({ where: { id: itemId }, data: { bomId: null, rmItemCode: null } })
-          await syncAvailableBomIds(itemId, recomputed.newCode)
-        }
-      }
-
-      if (!row.vaPercent && row.itemType) {
-        const defaultVa = getDefaultVaPercent(row.itemType, row.size)
-        if (defaultVa !== null) await recalculateItem(itemId, { vaPercent: defaultVa })
-      }
-
-      // CF set child follows size/MOC/PN/Others (skips children and frozen enquiries itself).
-      if (list.some((c) => ["size", "moc", "pnRating", "others"].includes(c.field))) {
-        await ensureCfSetItem(itemId, { resetMoc: list.some((c) => c.field === "moc") })
-      }
-    }
-
-    const refreshedItems = await prisma.enquiryItem.findMany({ where: { id: { in: [...byItem.keys()] } } })
+    const { itemIds, updated } = await applyDetailChanges(changes)
+    const refreshedItems = await prisma.enquiryItem.findMany({ where: { id: { in: itemIds } } })
     return { success: true, updated, data: { items: refreshedItems.map(serializeItem) } }
   } catch (error: any) {
     console.error("Error applying auto-fill:", error)

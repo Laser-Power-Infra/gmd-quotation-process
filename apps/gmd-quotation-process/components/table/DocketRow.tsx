@@ -8,7 +8,7 @@
 
 import React, { memo, useRef } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, FileSearch } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import DocketAttachmentsCell from "@/components/attachment/DocketAttachmentsCell";
 import StageAssignPopover from "./StageAssignPopover";
@@ -24,7 +24,6 @@ export interface DocketRowActions {
   fieldChange: (id: string, field: string, value: string) => void;
   addAttachments: (e: React.ChangeEvent<HTMLInputElement>, id: string) => void;
   showIncomplete: () => void;
-  readSpec: (id: string, docketNumber: string) => void;
   edit: (id: string) => void;
 }
 
@@ -160,17 +159,6 @@ function DocketRowImpl({
               attachments={enquiry.attachments}
               onAddClick={() => fileRef.current?.click()}
             />
-            {itemCount > 0 && (
-              <button
-                type="button"
-                onClick={() => actions.readSpec(enquiry.id, enquiry.docketNumber)}
-                title="Read specification: propose type, MOC and operation of each item from the data sheet on this docket"
-                aria-label="Read specification"
-                className="inline-flex items-center justify-center h-5 w-5 rounded border border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/25 dark:bg-purple-500/10 dark:text-purple-300 cursor-pointer"
-              >
-                <FileSearch className="h-3 w-3" />
-              </button>
-            )}
             <input
               ref={fileRef}
               type="file"
