@@ -111,9 +111,9 @@ export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions
       offered.map((item) => item.itemNameMerge || item.itemName || ""),
     );
 
-    const deliverySchedule =
-      (offered.find((i) => (i.deliverySchedule || "").trim())?.deliverySchedule || "").trim() ||
-      "READY STOCK";
+    // Items with different schedules: the offer states each one, so the mail must not promise a single date for all.
+    const schedules = [...new Set(offered.map((i) => (i.deliverySchedule || "").trim()).filter(Boolean))];
+    const deliverySchedule = schedules.length > 1 ? "Item-wise, as per offer" : schedules[0] || "READY STOCK";
 
     const state = (enquiry.state || "").trim();
     const subject = buildDocketEmailSubject({ docketNumber: enquiry.docketNumber, revised, raRound });
