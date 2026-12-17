@@ -11,6 +11,7 @@ import { actuatorCodesOrEmpty } from "@/lib/verifyBomLookup";
 import { BOM_TYPE, classifyBom } from "@/lib/bomClassify";
 import { createDraftLines } from "@/lib/actuatorStock";
 import { pickNearest } from "@/lib/bomPropose";
+import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
 import { proposeActuatorBomChanges, actuatorStockCodesFor, loadActuatedDocketItems } from "@/lib/actuatorBom";
 import type { BomChangeLine } from "@/lib/bomColumns";
 
@@ -117,7 +118,7 @@ export async function applyBomChange(changeId: string, approvedBy: string | null
 }
 
 /**
- * Proposes CREATE changes for item codes in sent dockets and live contracts
+ * Proposes CREATE changes for item codes in sent or pending dockets and live contracts
  * that have no open BOM, copying the nearest approved BOM's lines. Never
  * throws: a failure is logged and counted so a sync is not failed by it.
  */
@@ -134,7 +135,14 @@ async function proposeMissingBomsFor(source: string): Promise<{ proposed: number
         select: { itemCode: true, contractNo: true },
       }),
       prisma.enquiryItem.findMany({
-        where: { erpItemCode: { not: null }, enquiry: { emailSentBy: { not: null } } },
+        // Sent dockets, and pending ones too so the BOM is asked for while the offer is being costed.
+        where: { erpItemCode: { not: null }, enquiry: { OR: [
+          { emailSentBy: { not: null } },
+          { AND: [
+            { OR: [{ closureStatus: null }, { closureStatus: { notIn: [SENT_CLOSURE_STATUS, NOT_SENT_CLOSURE_STATUS] } }] },
+            { OR: [{ duplicate: null }, { duplicate: { not: "Yes" } }] },
+          ] },
+        ] } },
         select: { erpItemCode: true, enquiry: { select: { docketNumber: true } } },
       }),
     ]);

@@ -18,6 +18,9 @@
 import { runPendingDocketCreation, type PendingDocketCreationResult } from "./docket-creation";
 import { runPendingDocketDedupe, type PendingDocketDedupeResult } from "./docket-dedupe";
 import { JobAlreadyRunningError } from "./run-gmd-update";
+import { runAutoQuotes } from "@/lib/autoQuote-server";
+import { proposeMissingBoms } from "@/lib/bomChange";
+import { runWaMessages } from "@/lib/waMessages-server";
 import { recordJobRun } from "./job-heartbeat";
 
 export type JobName = "docket-creation";
@@ -30,6 +33,9 @@ export type ScheduledDocketCreationResult = {
   steps: {
     creation?: PendingDocketCreationResult;
     dedupe?: PendingDocketDedupeResult;
+    autoQuote?: Awaited<ReturnType<typeof runAutoQuotes>>;
+    bomPropose?: Awaited<ReturnType<typeof proposeMissingBoms>>;
+    whatsapp?: Awaited<ReturnType<typeof runWaMessages>>;
   };
 };
 
@@ -70,6 +76,14 @@ export async function runScheduledDocketCreation(
 
     steps.creation = await runPendingDocketCreation({ dryRun: options.dryRun ?? false });
     steps.dedupe = await runPendingDocketDedupe({ dryRun: options.dryRun ?? false });
+
+    // These three sit here because this job is known to run every hour on the live server; `bom-mast` had never run there
+    // (Sync Health, 17 Dec 2026). None of them throws; each has its own switch on /whatsapp, off by default.
+    if (!options.dryRun) {
+      steps.bomPropose = await proposeMissingBoms(job);
+      steps.autoQuote = await runAutoQuotes();
+      steps.whatsapp = await runWaMessages();
+    }
 
     const elapsedMs = Date.now() - startedAtMs;
 

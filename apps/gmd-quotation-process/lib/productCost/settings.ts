@@ -5,7 +5,7 @@ export interface SettingDef { key: string; label: string; def: string; kind: "nu
 
 export const SETTING_DEFS: SettingDef[] = [
   { key: "AUTO_APPLY", label: "Apply automatically every night (1 = on)", def: "1", kind: "flag", help: "1 = the nightly run writes its changes itself (same rules and scope as the Apply button) and mails what it changed. 0 = dry run only, Apply by hand." },
-  { key: "SCOPE_ALL_ITEMS", label: "Update all items, not only pending dockets (1 = on)", def: "0", kind: "flag", help: "0 = only blank costs and items on pending (unsent, not validated) docket lines change; the rest is listed as Kept. 1 = every item with a new rate changes, Kept ones included – also in the nightly automatic apply. Docket lines themselves are never touched." },
+  { key: "SCOPE_ALL_ITEMS", label: "Update all items, not only pending dockets (1 = on)", def: "1", kind: "flag", help: "0 = only blank costs and items on pending (unsent, not validated) docket lines change; the rest is listed as Kept. 1 = every item with a new rate changes, Kept ones included – also in the nightly automatic apply. Docket lines themselves are never touched." },
   { key: "USD_INR_RBI", label: "USD / INR – RBI reference rate (optional)", def: "", kind: "number", help: "Typed RBI reference rate. Used while its date is within the days below; otherwise each run takes the live USD/INR rate itself (flagged as live, not RBI)." },
   { key: "USD_INR_RBI_DATE", label: "RBI rate date", def: "", kind: "text", help: "Date of the typed RBI rate (dd-mm-yyyy)." },
   { key: "USD_RBI_MAX_AGE_DAYS", label: "Typed RBI rate valid for (days)", def: "3", kind: "number", help: "After this the live rate is used, so nothing waits for a typed rate." },
@@ -19,10 +19,10 @@ export const SETTING_DEFS: SettingDef[] = [
   { key: "SIZE_ORDER_CHECK", label: "Size order check (1 = on)", def: "1", kind: "flag", help: "A smaller size never costs more than a bigger one of the same item; the smaller one is scaled down and flagged." },
   { key: "CV_SPREADSHEET_ID", label: "CONSOLIDATED_VALVES spreadsheet id", def: "", kind: "text", help: "Blank = env CLIENTS_WISE_SPREADSHEET_ID, else GMD CLIENTS WISE." },
   { key: "CV_TAB", label: "CONSOLIDATED_VALVES tab", def: "CONSOLIDATED_VALVES", kind: "text", help: "Tab name." },
-  { key: "CV_COLUMNS", label: "CONSOLIDATED_VALVES columns", def: "rate=H, basis=O, supplier=P, offerNo=Q, date=R, code=U, desc=, type=, seat=, pn=, size=, moc=, std=", kind: "columns", help: "Column letters. code = RM CODE (written back on Apply). desc / type / seat / pn / size / moc / std are used to match rows without an RM code – blank = such rows are only listed." },
-  { key: "TINA_SPREADSHEET_ID", label: "Tina's rate list spreadsheet id", def: "", kind: "text", help: "Blank = Tina's list is not read (flagged on every run)." },
-  { key: "TINA_TAB", label: "Tina's rate list tab", def: "", kind: "text", help: "Tab name." },
-  { key: "TINA_COLUMNS", label: "Tina's rate list columns", def: "rate=, code=, date=, offerNo=, desc=, type=, seat=, pn=, size=, moc=, std=", kind: "columns", help: "Column letters, as for CONSOLIDATED_VALVES." },
+  { key: "CV_COLUMNS", label: "CONSOLIDATED_VALVES columns", def: "rate=H, basis=O, supplier=P, offerNo=Q, date=R, code=U, desc=E, type=A, seat=, pn=B, size=C, moc=D, std=J", kind: "columns", help: "Column letters. code = RM CODE (written back on Apply). desc / type / seat / pn / size / moc / std are used to match rows without an RM code – blank = such rows are only listed." },
+  { key: "TINA_SPREADSHEET_ID", label: "Tina's rate list spreadsheet id", def: "", kind: "text", help: "Blank = the CONSOLIDATED_VALVES spreadsheet." },
+  { key: "TINA_TAB", label: "Tina's rate list tab", def: "China_Tina_Valve_Rate_List", kind: "text", help: "Tab name." },
+  { key: "TINA_COLUMNS", label: "Tina's rate list columns", def: "rate=E, code=Q, date=F, offerNo=G, desc=, type=A, seat=, pn=B, size=C, moc=D, std=", kind: "columns", help: "Column letters, as for CONSOLIDATED_VALVES." },
   { key: "TINA_CURRENCY", label: "Tina's rate currency when not marked", def: "USD", kind: "text", help: "USD or INR, used when a rate has no $ / ₹ sign." },
   { key: "TINA_SUPPLIER", label: "Supplier name for Tina's list", def: "Tina", kind: "text", help: "Shown as the source supplier." },
   { key: "REVIEW_SPREADSHEET_ID", label: "Reviewed price sheet – spreadsheet id", def: "1sf-uCfCSAUovNAWJSiSyojTPFvUSzmp23keF0ymkjIE", kind: "text", help: "Prices checked by a person (RM code, Proposed cost (INR), USD rate, Basis, Status, Note). They win over quotes and always go to Will change. Blank = not read." },

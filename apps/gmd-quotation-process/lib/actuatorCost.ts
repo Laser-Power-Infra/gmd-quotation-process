@@ -116,10 +116,6 @@ export function planActuator(it: PlanItem, pick: ActuatorPick, hand: { make?: st
   };
 }
 
-/** What the 2:1 cost fill writes: `cost` as before, but for an actuated item the sum is the valve cost (productCost), so the actuator parts are added. */
-export const twoToOneUpdate = (it: Parameters<typeof isActuated>[0], sum: number): { cost: number } | { productCost: number } =>
-  isActuated(it) ? { productCost: sum } : { cost: sum };
-
 /**
  * A hand-typed product cost on an actuated item is stored as the valve-only cost, and productCost stays blank
  * while the actuator price is pending. This is that saved valve cost, so the cell can still show it; null otherwise.

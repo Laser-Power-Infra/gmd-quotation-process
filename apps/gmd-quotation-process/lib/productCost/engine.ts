@@ -53,7 +53,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const inr = (n: number | null) => (n == null ? "–" : `₹${Math.round(n).toLocaleString("en-IN")}`);
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "undated");
 
-interface Priced extends RawQuote { inr: number; usd: number | null }
+interface Priced extends RawQuote { inr: number; usd: number | null; auto?: boolean }
 
 /** INR of one quote, or the reason it cannot be priced. */
 export function priceQuote(q: Pick<RawQuote, "rate" | "currency" | "supplier">, s: Settings): { inr: number; usd: number | null } | { error: string } {
@@ -65,6 +65,11 @@ export function priceQuote(q: Pick<RawQuote, "rate" | "currency" | "supplier">, 
   const usd = r2(q.rate * factor);
   return { inr: r2(usd * rbi * (num(s, "USD_MARKUP") ?? 1)), usd };
 }
+
+/** A bigger size costing this much less than the smaller one is more likely a wrong cost than a size-order slip: nothing is scaled. */
+const MAX_SIZE_CUT = 0.3;
+/** A rate row without an RM code may move an existing cost by at most this much. */
+const MAX_AUTO_JUMP = 0.3;
 
 export const isExcluded = (supplier: string, s: Settings) => {
   const sup = supplier.toLowerCase();
@@ -122,17 +127,17 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
       if (q.source === "CV") writeBacks.push({ row: q.row, code, desc: q.desc });
     }
     used++;
-    (perCode.get(code) ?? perCode.set(code, []).get(code)!).push({ ...q, code, ...p });
+    (perCode.get(code) ?? perCode.set(code, []).get(code)!).push({ ...q, code, ...p, auto: !q.code });
   }
 
   // 2. Direct quotes.
-  const next = new Map<string, { cost: number; usd: number | null; basis: string; flags: string[] }>();
+  const next = new Map<string, { cost: number; usd: number | null; basis: string; flags: string[]; auto?: boolean }>();
   for (const [code, qs] of perCode) {
     const c = chooseQuote(qs);
     if (!c) continue;
     const q = c.q;
     const conv = q.currency === "USD" ? ` = $${q.usd} × ${num(s, "USD_INR_RBI")} × ${num(s, "USD_MARKUP")}` : "";
-    next.set(code, { cost: q.inr, usd: q.usd, basis: `${q.source === "CV" ? "CONSOLIDATED_VALVES" : "Tina's list"} row ${q.row}: ${q.supplier || "no supplier"}${q.offerNo ? ` ${q.offerNo}` : ""} ${day(q.date)}, ${q.currency} ${q.rate}${conv}`, flags: [...c.flags] });
+    next.set(code, { cost: q.inr, usd: q.usd, basis: `${q.source === "CV" ? "CONSOLIDATED_VALVES" : "Tina's list"} row ${q.row}: ${q.supplier || "no supplier"}${q.offerNo ? ` ${q.offerNo}` : ""} ${day(q.date)}, ${q.currency} ${q.rate}${conv}`, flags: [...c.flags], auto: q.auto });
   }
   const costOf = (code: string) => next.get(code)?.cost ?? byCode.get(code)?.cost ?? null;
   const find = (pred: (a: Attrs) => boolean) => whole.filter((r) => pred(attrs.get(r.code)!));
@@ -208,12 +213,13 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
         if (floor && dn < floor.dn && c > floor.cost + 0.005) {
           const scaled = r2(floor.cost * dn / floor.dn);
           const msg = `Size order: DN${dn} ${inr(c)} is above DN${floor.dn} ${floor.code} ${inr(floor.cost)}`;
-          const mayWrite = inScopeOf(byCode.get(r.code)!) && !reviewedCost(r.code);
+          const tooDeep = floor.cost < c * (1 - MAX_SIZE_CUT);
+          const mayWrite = inScopeOf(byCode.get(r.code)!) && !reviewedCost(r.code) && !tooDeep;
           if (mayWrite) {
             next.set(r.code, { cost: scaled, usd: null, basis: `${n?.basis ?? "cost on file"} → scaled to DN${floor.dn} × ${dn}/${floor.dn}`, flags: [...(n?.flags ?? []), `${msg} – scaled down to ${inr(scaled)}`] });
             floor = { code: r.code, dn, cost: scaled };
           } else {
-            next.set(r.code, { cost: n?.cost ?? c, usd: n?.usd ?? null, basis: n?.basis ?? "cost on file", flags: [...(n?.flags ?? []), `${msg} – check (${reviewedCost(r.code) ? "reviewed price" : "item not in scope"}, not changed)`] });
+            next.set(r.code, { cost: n?.cost ?? c, usd: n?.usd ?? null, basis: n?.basis ?? "cost on file", flags: [...(n?.flags ?? []), `${msg} – check (${reviewedCost(r.code) ? "reviewed price" : tooDeep ? `one of the two costs looks wrong` : "item not in scope"}, not scaled)`] });
           }
           continue;
         }
@@ -239,8 +245,10 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
     const same = r.cost != null && Math.abs(r.cost - n.cost) < 0.5 && (n.usd == null || n.usd === r.usd);
     if (same && !n.flags.length) { unchanged++; continue; }
     const rv = reviewedCost(r.code);
-    const status: RowStatus = same ? "KEPT" : inScope || rv ? "CHANGE" : "KEPT";
-    const reason = same ? "same cost" : inScope || rv ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
+    // Matched by description, not by RM code: a big jump is as likely a wrong match, so a person decides.
+    const jump = !!n.auto && r.cost != null && Math.abs(n.cost - r.cost) > r.cost * MAX_AUTO_JUMP;
+    const status: RowStatus = same ? "KEPT" : (inScope && !jump) || rv ? "CHANGE" : "KEPT";
+    const reason = same ? "same cost" : jump && !rv ? "rate row has no RM code and differs by more than 30% – check, then put the RM code in the sheet" : inScope || rv ? null : "cost on file and not on a pending docket (sent dockets / validated lines are never changed)";
     // An INR rate leaves the USD COST on file as it is: said, so nobody reads the old USD as today's.
     const rn = reviewNote.get(r.code);
     const flags = [...n.flags, ...(status === "CHANGE" && n.usd == null && r.usd != null ? [`USD cost on file (${r.usd}) kept – the new cost is not from a USD quote`] : []), ...(rn && !/^matches app/i.test(rn) ? [`Review: ${rn}`] : [])];

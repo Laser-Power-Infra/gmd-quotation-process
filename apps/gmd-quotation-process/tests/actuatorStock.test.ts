@@ -58,17 +58,10 @@ test('real workbook: BFV ACT+GB gets RL2010003; K150 codes; mismatch counts', { 
 })
 
 // ---- Fix round 1 ----
-import { twoToOneUpdate } from '../lib/actuatorCost.js'
 import { classifyBom } from '../lib/bomClassify.js'
 import { computeBomUseStatus, dropActuatorRows, pickBomComponentCode } from '../lib/verifyBomLookup.js'
 import { stockLabel } from '../lib/actuatorStock.js'
 
-test('twoToOneUpdate: actuated items send the 2:1 sum as productCost, others keep writing cost', () => {
-  assert.deepEqual(twoToOneUpdate({ operationType: 'ACT+GB', itemType: 'BUTTERFLY VALVE', actCode: 'A' }, 100), { productCost: 100 })
-  assert.deepEqual(twoToOneUpdate({ operationType: 'MANUAL', itemType: 'ACTUATOR', actuatorBreakdown: {} }, 100), { productCost: 100 })
-  assert.deepEqual(twoToOneUpdate({ operationType: 'ACT', itemType: 'BUTTERFLY VALVE' }, 100), { cost: 100 }) // legacy unlinked ACT row
-  assert.deepEqual(twoToOneUpdate({ operationType: 'GEAR', itemType: 'BUTTERFLY VALVE', actCode: 'A' }, 100), { cost: 100 })
-})
 
 const rm = (c: string) => ({ rawMaterial: { erpItemCode: c }, fullItem: null })
 const skip = new Set(['RL2010003', 'RCB040002'])

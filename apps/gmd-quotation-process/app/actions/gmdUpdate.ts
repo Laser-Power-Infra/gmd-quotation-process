@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { normalizeActuatorPart } from "@/lib/verifyBomLookup";
 import { buildDerivedItemName } from "@/lib/gmd_lib/derived-item-name";
 import { getUsdInrRate } from "@/lib/gmd_lib/exchangeRate";
+import { usdMarkup } from "@/lib/productCost/markup";
 import { planSupplierRateUpload, vendorReferenceOf, type SupplierRate } from "@/lib/supplierRateUpload";
 import { withHardcodedL7Options } from "@/lib/gmd_lib/sheet-columns";
 import { uploadToS3, deleteFromS3, validateAttachment, buildAttachmentKey } from "@/lib/s3";
@@ -935,8 +936,9 @@ export async function updateGMDUsdCostAction(id: string, usdCost: string | null)
       return { success: false, error: "Invalid USD cost value." };
     }
 
+    // Same rule as the nightly cost update: USD x rate x mark-up (1.0825).
     const { rate, fetchedAt } = await getUsdInrRate();
-    const cost = Number((usd * rate).toFixed(2));
+    const cost = Number((usd * rate * (await usdMarkup())).toFixed(2));
 
     await prisma.rawMaterial.update({
       where: { id },
@@ -1083,10 +1085,11 @@ export async function uploadSupplierRatesAction(rows: SupplierRate[]) {
     );
 
     const { rate } = await getUsdInrRate();
+    const markup = await usdMarkup();
     const { auth } = await import("@/auth");
     const user = (await auth())?.user as { name?: string | null } | undefined;
     const changedBy = user?.name ?? null;
-    const inr = (usd: number) => Number((usd * rate).toFixed(2));
+    const inr = (usd: number) => Number((usd * rate * markup).toFixed(2));
     const hist = (r: SupplierRate, oldUsd: number | null, oldCost: number | null) => ({
       erpItemCode: r.erpItemCode,
       oldUsd,

@@ -11,10 +11,11 @@ import {
   computeFlangeWeightKg,
   computeFlangeWeightRange,
   computeNutBoltCost,
-  computeNutWeightKg,
   decodeBoltWeight,
   encodeBoltWeight,
   formatBoltDimension,
+  hexBoltWeightKg,
+  hexNutWeightKg,
   parseDim,
   resolveBoltMaterial,
   resolveBoltRateKey,
@@ -22,6 +23,7 @@ import {
   resolveMocDensity,
   resolveNominalBoltDiameter,
   toFixedString,
+  washerWeightKg,
 } from "../lib/technical/formulas.js";
 
 const close = (a: number, b: number, eps = 1e-6) =>
@@ -170,22 +172,22 @@ test("computeCastingCost multiplies rate by weight and propagates nulls", () => 
   assert.equal(computeCastingCost(null, 85), null);
 });
 
-test("computeBoltLengthMm is three times the flange thickness", () => {
+test("computeBoltLengthMm is three times the flange thickness, rounded up to 5 mm", () => {
   assert.equal(computeBoltLengthMm("10"), 30);
-  assert.equal(computeBoltLengthMm("12.5 MM"), 37.5);
+  assert.equal(computeBoltLengthMm("22"), 70); // 66
+  assert.equal(computeBoltLengthMm("23"), 70); // 69
+  assert.equal(computeBoltLengthMm("25"), 75);
+  assert.equal(computeBoltLengthMm("12.5 MM"), 40); // 37.5
   assert.equal(computeBoltLengthMm(""), null);
   assert.equal(computeBoltLengthMm("0"), null);
   assert.equal(computeBoltLengthMm(null), null);
 });
 
-test("resolveNominalBoltDiameter is the largest nominal that fits the hole", () => {
-  assert.equal(resolveNominalBoltDiameter("16"), 16);
-  assert.equal(resolveNominalBoltDiameter("25"), 24);
-  assert.equal(resolveNominalBoltDiameter("26"), 24);
-  assert.equal(resolveNominalBoltDiameter("27"), 27);
-  assert.equal(resolveNominalBoltDiameter("11"), 10);
-  assert.equal(resolveNominalBoltDiameter("52"), 52);
-  assert.equal(resolveNominalBoltDiameter("60"), 52);
+test("resolveNominalBoltDiameter leaves the drilling clearance (IS 1538 holes)", () => {
+  for (const [hole, dia] of [["14", 12], ["19", 16], ["23", 20], ["28", 24], ["31", 27], ["34", 30], ["37", 33], ["40", 36], ["43", 39], ["60", 52]] as const) {
+    assert.equal(resolveNominalBoltDiameter(hole), dia, `hole ${hole}`);
+  }
+  assert.equal(resolveNominalBoltDiameter("16"), 12); // never a bolt as big as its hole
   assert.equal(resolveNominalBoltDiameter("5"), null);
   assert.equal(resolveNominalBoltDiameter(""), null);
   assert.equal(resolveNominalBoltDiameter(null), null);
@@ -217,17 +219,34 @@ test("resolveBoltMaterial: MS/CS from flange MOC, everything else GI", () => {
   assert.equal(resolveBoltMaterial(""), "GI");
 });
 
-test("computeBoltWeightKg and computeNutWeightKg convert and double", () => {
+test("computeBoltWeightKg converts mm3 and gm/cm3 to kg", () => {
   const volume = Math.PI * 12 * 12 * 95.25;
   close(computeBoltWeightKg(volume, 7.9)!, (volume * 7.9) / 1_000_000);
   assert.equal(computeBoltWeightKg(volume, null), null);
   assert.equal(computeBoltWeightKg(null, 7.9), null);
-  close(computeNutWeightKg(0.34)!, 0.68);
-  assert.equal(computeNutWeightKg(null), null);
+});
+
+test("hex bolt, nut and washer weights are within reach of the published steel weights", () => {
+  // DIN 931 / DIN 934 / DIN 125 tables, grams per piece. The model may be a little heavy on nuts (no chamfer).
+  const near = (kg: number | null, grams: number, tol: number) =>
+    assert.ok(kg != null && Math.abs(kg * 1000 - grams) / grams <= tol, `${kg} kg vs ${grams} g`);
+  near(hexBoltWeightKg(16, 70, 7.85), 143, 0.08);
+  near(hexBoltWeightKg(20, 80, 7.85), 255, 0.08);
+  near(hexBoltWeightKg(24, 100, 7.85), 455, 0.08);
+  near(hexNutWeightKg(16, 7.85), 35, 0.15);
+  near(hexNutWeightKg(20, 7.85), 66, 0.15);
+  near(hexNutWeightKg(24, 7.85), 112, 0.2);
+  near(washerWeightKg(16, 7.85), 11.3, 0.05);
+  near(washerWeightKg(20, 7.85), 17.2, 0.05);
+  // A nut is a fraction of its bolt, never twice as heavy.
+  assert.ok(hexNutWeightKg(16, 7.85)! < hexBoltWeightKg(16, 70, 7.85)! / 2);
+  assert.equal(hexBoltWeightKg(null, 70, 7.85), null);
+  assert.equal(hexBoltWeightKg(17, 70, 7.85), null);
+  assert.equal(hexNutWeightKg(16, null), null);
 });
 
 test("encode/decode bolt weight round-trips value|MOC", () => {
-  assert.equal(encodeBoltWeight(0.34, "SS"), "0.34|SS");
+  assert.equal(encodeBoltWeight(0.34, "SS"), "0.340|SS");
   assert.equal(encodeBoltWeight(null, "GI"), "|GI");
   assert.deepEqual(decodeBoltWeight("0.34|SS"), { weightKg: 0.34, material: "SS" });
   assert.deepEqual(decodeBoltWeight("|GI"), { weightKg: null, material: "GI" });

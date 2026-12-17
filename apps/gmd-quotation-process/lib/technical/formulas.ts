@@ -57,6 +57,7 @@ const MOC_ALIASES: Record<string, string> = {
   SS: "STAINLESS STEEL",
   MS: "MILD STEEL",
   GI: "GALVANIZED IRON",
+  AS: "ALLOY STEEL",
 };
 
 /**
@@ -237,36 +238,38 @@ export function computeNutBoltCost(
 }
 
 /**
- * Bolt length (mm) = 3 × flange thickness. Returns `null` when the thickness is
- * blank/unparseable or non-positive.
+ * Bolt length (mm) = 3 × flange thickness, rounded UP to the next 5 mm because
+ * bolts are only sold in 5 mm steps (22 mm flange -> 66 -> 70). Returns `null`
+ * when the thickness is blank/unparseable or non-positive.
  */
 export function computeBoltLengthMm(thicknessOfFlange: unknown): number | null {
   const thickness = parseDim(thicknessOfFlange);
   if (thickness == null || thickness <= 0) return null;
-  return thickness * 3;
+  // 1e-9: 3 x 25 must stay 75, not 80, when the product carries float noise.
+  return Math.ceil((thickness * 3) / 5 - 1e-9) * 5;
 }
 
-/**
- * Nominal metric bolt diameters (mm) transcribed from the reference table
- * (`image.png`): M6..M52. A flange's bolt diameter is picked as the largest
- * nominal that still fits its bolt hole.
- */
+/** Nominal metric bolt diameters (mm): M6..M52. */
 export const NOMINAL_BOLT_DIAMETERS_MM = [
   6, 8, 10, 12, 16, 20, 24, 27, 30, 33, 36, 39, 42, 45, 48, 52,
 ] as const;
 
+/** A flange hole is drilled at least this much (mm) larger than its bolt. */
+export const BOLT_HOLE_CLEARANCE_MM = 2;
+
 /**
- * Resolve the nominal bolt diameter (mm) for a bolt-hole diameter: the largest
- * table value that is ≤ `holeDia` (e.g. 16 → 16, 25 → 24, 27 → 27). Returns
- * `null` when the hole diameter is blank/unparseable or below the smallest
- * nominal.
+ * Nominal bolt diameter (mm) for a flange hole: the largest size that leaves the
+ * drilling clearance, i.e. hole 19 -> M16, 23 -> M20, 28 -> M24, 31 -> M27,
+ * 34 -> M30. A bolt equal to the hole never goes in: "largest size <= hole" used
+ * to price the M24 flanges (28 mm hole) as M27. `null` when the hole is
+ * blank/unparseable or too small.
  */
 export function resolveNominalBoltDiameter(holeDia: unknown): number | null {
   const hole = parseDim(holeDia);
   if (hole == null || hole <= 0) return null;
   let match: number | null = null;
   for (const nominal of NOMINAL_BOLT_DIAMETERS_MM) {
-    if (nominal <= hole) match = nominal;
+    if (nominal <= hole - BOLT_HOLE_CLEARANCE_MM) match = nominal;
     else break;
   }
   return match;
@@ -303,7 +306,7 @@ export function resolveBoltMaterial(
 }
 
 /**
- * Volume of a bolt modelled as a cylinder, in mm³: π·r²·L = π·(d/2)²·L.
+ * Volume of the bolt shank modelled as a cylinder, in mm³: π·r²·L = π·(d/2)²·L.
  * Returns `null` when the diameter or length is missing/non-positive.
  */
 export function computeBoltVolumeMm3(
@@ -332,16 +335,63 @@ export function computeBoltWeightKg(
   return (volumeMm3 * densityGmCm3) / 1_000_000;
 }
 
-/** Nut weight (kg) = bolt weight × 2. `null` when the bolt weight is missing. */
-export function computeNutWeightKg(boltWeightKg: number | null): number | null {
-  if (boltWeightKg == null || !Number.isFinite(boltWeightKg) || boltWeightKg <= 0) {
-    return null;
-  }
-  return boltWeightKg * 2;
+/**
+ * Hex fastener sizes (mm): s = across flats, k = bolt head height (ISO 4014/4017),
+ * m = nut height (ISO 4032), wOd/wId/wT = plain washer (ISO 7089).
+ */
+const HEX_FASTENERS: Record<number, { s: number; k: number; m: number; wOd: number; wId: number; wT: number }> = {
+  6: { s: 10, k: 4, m: 5.2, wOd: 12, wId: 6.4, wT: 1.6 },
+  8: { s: 13, k: 5.3, m: 6.8, wOd: 16, wId: 8.4, wT: 1.6 },
+  10: { s: 16, k: 6.4, m: 8.4, wOd: 20, wId: 10.5, wT: 2 },
+  12: { s: 18, k: 7.5, m: 10.8, wOd: 24, wId: 13, wT: 2.5 },
+  16: { s: 24, k: 10, m: 14.8, wOd: 30, wId: 17, wT: 3 },
+  20: { s: 30, k: 12.5, m: 18, wOd: 37, wId: 21, wT: 3 },
+  24: { s: 36, k: 15, m: 21.5, wOd: 44, wId: 25, wT: 4 },
+  27: { s: 41, k: 17, m: 23.8, wOd: 50, wId: 28, wT: 4 },
+  30: { s: 46, k: 18.7, m: 25.6, wOd: 56, wId: 31, wT: 4 },
+  33: { s: 50, k: 21, m: 28.7, wOd: 60, wId: 34, wT: 5 },
+  36: { s: 55, k: 22.5, m: 31, wOd: 66, wId: 37, wT: 5 },
+  39: { s: 60, k: 25, m: 33.4, wOd: 72, wId: 42, wT: 6 },
+  42: { s: 65, k: 26, m: 34, wOd: 78, wId: 45, wT: 8 },
+  45: { s: 70, k: 28, m: 36, wOd: 85, wId: 48, wT: 8 },
+  48: { s: 75, k: 30, m: 38, wOd: 92, wId: 52, wT: 8 },
+  52: { s: 80, k: 33, m: 42, wOd: 98, wId: 56, wT: 8 },
+};
+/** Area of a regular hexagon from its across-flats size. */
+const hexArea = (s: number) => (Math.sqrt(3) / 2) * s * s;
+const discArea = (d: number) => (Math.PI / 4) * d * d;
+/** Metal left in a part-threaded shank, against a plain cylinder of the nominal diameter. */
+const SHANK_FILL = 0.92;
+/** Mean bore of a threaded nut, against the nominal diameter. */
+const NUT_BORE = 0.9;
+
+/** Weight (kg) of one hex bolt (head + shank), without its nut. `null` on missing input or a size not in the table. */
+export function hexBoltWeightKg(boltDiaMm: number | null, boltLengthMm: number | null, densityGmCm3: number | null): number | null {
+  const f = boltDiaMm == null ? undefined : HEX_FASTENERS[boltDiaMm];
+  const shank = computeBoltVolumeMm3(boltDiaMm, boltLengthMm);
+  if (!f || shank == null) return null;
+  return computeBoltWeightKg(hexArea(f.s) * f.k + shank * SHANK_FILL, densityGmCm3);
 }
 
 /**
- * Encode the BOLT WEIGHT cell as `<weight>|<material>` (e.g. `0.38|SS`). A
+ * Weight (kg) of one hex nut, from its own size. It was "bolt weight × 2", which
+ * made one M16 nut 220 g; a real one is about 35-40 g.
+ */
+export function hexNutWeightKg(boltDiaMm: number | null, densityGmCm3: number | null): number | null {
+  const f = boltDiaMm == null ? undefined : HEX_FASTENERS[boltDiaMm];
+  if (!f || boltDiaMm == null) return null;
+  return computeBoltWeightKg((hexArea(f.s) - discArea(boltDiaMm * NUT_BORE)) * f.m, densityGmCm3);
+}
+
+/** Weight (kg) of one plain washer. */
+export function washerWeightKg(boltDiaMm: number | null, densityGmCm3: number | null): number | null {
+  const f = boltDiaMm == null ? undefined : HEX_FASTENERS[boltDiaMm];
+  if (!f) return null;
+  return computeBoltWeightKg((discArea(f.wOd) - discArea(f.wId)) * f.wT, densityGmCm3);
+}
+
+/**
+ * Encode the BOLT WEIGHT cell as `<weight>|<material>` (e.g. `0.380|SS`). A
  * missing weight yields a blank value but keeps the material (`|GI`).
  */
 export function encodeBoltWeight(
@@ -349,7 +399,7 @@ export function encodeBoltWeight(
   material: string,
 ): string {
   const weight =
-    weightKg != null && Number.isFinite(weightKg) ? weightKg.toFixed(2) : "";
+    weightKg != null && Number.isFinite(weightKg) ? weightKg.toFixed(3) : "";
   return `${weight}|${material}`;
 }
 

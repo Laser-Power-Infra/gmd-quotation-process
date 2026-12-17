@@ -31,7 +31,8 @@ import {
   type StockPhysSyncResult,
 } from "./gmd-update-stock-phys";
 import { runRawMaterialItemNameSync, type ItemNameSyncResult } from "./item-name-sync";
-import { recordJobRun } from "./job-heartbeat";
+import { productCostDue, recordJobRun } from "./job-heartbeat";
+import { runScheduledProductCost, type ScheduledProductCostResult } from "./run-product-cost";
 import { JobAlreadyRunningError } from "./job-latch";
 import { runActiveBomRules } from "@/lib/autoBomRun";
 import { syncRmDrawings, type RmDrawingSyncResult } from "@/lib/gmd_lib/rmDrawings";
@@ -52,6 +53,7 @@ export type ScheduledJobResult = {
     itemNames?: ItemNameSyncResult;
     autoBom?: { created: number; failed: number };
     drawings?: RmDrawingSyncResult;
+    productCost?: ScheduledProductCostResult["steps"]["dryRun"];
   };
   /** Steps that failed without failing the job (step 5). */
   warnings: string[];
@@ -134,6 +136,16 @@ export async function runScheduledGmdUpdate(
     } catch (err) {
       const message = `drawings: ${err instanceof Error ? err.message : "Unknown error"}`;
       console.error(`[scheduler] ${job} step 5 failed: ${message}`);
+      warnings.push(message);
+    }
+
+    // Step 6 — supplier rates onto Raw Material cost, once a night. Run from here because the separate product-cost job
+    // had never run on the live server (Sync Health, 17 Dec 2026). Isolated like step 5.
+    try {
+      if (!options.dryRunStock && (await productCostDue())) steps.productCost = (await runScheduledProductCost()).steps.dryRun;
+    } catch (err) {
+      const message = `product cost: ${err instanceof Error ? err.message : "Unknown error"}`;
+      console.error(`[scheduler] ${job} step 6 failed: ${message}`);
       warnings.push(message);
     }
 

@@ -56,7 +56,7 @@ export async function loadOfferEnquiry(rowData: OfferLetterTemplateData, enquiry
 export async function assembleOfferData(
   rowData: OfferLetterTemplateData,
   dbEnquiry: Awaited<ReturnType<typeof loadOfferEnquiry>>,
-  options?: { raRound?: number; withImages?: boolean },
+  options?: { raRound?: number; withImages?: boolean; itemIds?: string[] },
 ): Promise<OfferLetterTemplateData> {
     let finalRowData: OfferLetterTemplateData = { ...rowData };
 
@@ -72,7 +72,7 @@ export async function assembleOfferData(
 
       // Build base items with itemType/operationType/rmType kept for image lookup (not exposed directly in template except via rowspan grouping)
       // An item with no quantity (null or 0) is left out of the offer altogether.
-      const rawItems = (dbEnquiry.items || []).filter((item: any) => Number(item.quantity) > 0);
+      const rawItems = (dbEnquiry.items || []).filter((item: any) => Number(item.quantity) > 0 && (!options?.itemIds || options.itemIds.includes(item.id)));
       const baseItems = rawItems.map((item: any) => {
         const mergedName = getItemNameMerge(item) || item.itemNameMerge || "";
         // No merged name at all -> the row is not a product we can quote. This covers both a
@@ -277,7 +277,7 @@ export async function assembleOfferData(
 export async function buildOfferPdf(
   rowData: OfferLetterTemplateData,
   enquiryId?: string,
-  options?: { bypassFreeze?: boolean; raRound?: number; format?: OfferFormat },
+  options?: { bypassFreeze?: boolean; raRound?: number; format?: OfferFormat; itemIds?: string[] },
 ) {
   const bypassFreeze = options?.bypassFreeze === true;
   try {
@@ -292,7 +292,7 @@ export async function buildOfferPdf(
     }
 
     const format: OfferFormat = options?.format === "xlsx" ? "xlsx" : "pdf";
-    const finalRowData = await assembleOfferData(rowData, dbEnquiry, { raRound: options?.raRound, withImages: format === "pdf" });
+    const finalRowData = await assembleOfferData(rowData, dbEnquiry, { raRound: options?.raRound, withImages: format === "pdf", itemIds: options?.itemIds });
 
     // Load Handlebars template dynamically
     const templatePath = path.join(process.cwd(), "lib", "offer_letter.hbs");

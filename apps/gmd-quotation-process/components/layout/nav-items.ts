@@ -31,7 +31,6 @@ export const NAV: NavEntry[] = [
     label: "Materials",
     items: [
       { label: "Raw Material", href: "/raw_material" },
-      { label: "Product Cost Update", href: "/raw_material/product_cost" },
       { label: "Physical Stock", href: "/physical_stock" },
 
       { label: "Actuator & Gearbox Mapping", href: "/actuator_mapping" },
@@ -62,6 +61,7 @@ export const NAV: NavEntry[] = [
       { label: "Daily Accounts Summary", href: "/accounts-summary" },
       { label: "Debtor Reminders", href: "/debtor-reminders" },
       { label: "Creditors", href: "/creditors" },
+      { label: "WhatsApp & Auto Quotation", href: "/whatsapp", adminOnly: true },
       { label: "Upload Image", href: "/upload-image" },
       { label: "Data Sources", href: "/data-sources" },
       { label: "GEM Bid & RA", href: "http://192.168.1.190:6012/", external: true },

@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { isActuated } from "@/lib/actuatorCost";
 import { recalculateItem } from "@/lib/costCalculator";
-import { buildRmCostMap, DIRECT_M2M, getBomEntry } from "@/lib/gmdBomCostLookup";
+import { DIRECT_M2M, getBomEntry } from "@/lib/gmdBomCostLookup";
 import { buildRawMaterialsCostMap } from "@/lib/gmd2to1CostLookup";
 import { getDistinctBomIds, getNoUseBomIdSet, findBomForItem } from "@/lib/verifyBomLookup";
+import { bomProductCost } from "@/lib/bomCost-server";
 import { getRmStockMap, getRmTypeMap } from "@/lib/directM2MStockLookup";
 
 // Helper: populate availableBomIds from VerifyBom for a given erpItemCode
@@ -86,19 +87,13 @@ export async function maybeUpdateProductCostFromNewCode(itemId: string, newCode:
     }
     if (candidateIds.length === 1) {
       // Single candidate path: try VerifyBom row for cost, fallback to sheet BOM
-      // PRIORITY: Raw Materials (GMDUpdateItem.cost) wins; SupplyHistory is fallback
       // Non-override: only set productCost if needProductCost, but bomId/bomType/rmItemCode/availableStock still respect present checks
       const vbRow = await findBomForItem(newCode, candidateIds[0], { actuated: !!preMeta && isActuated(preMeta) });
       if (vbRow?.rmItemCode) {
-        // Try Raw Materials first, then SupplyHistory fallback
+        // Every open part of the BOM, qty x rate; blank when any part has no rate
         let cost: number | undefined;
         if (needProductCost) {
-          const rawMap = await buildRawMaterialsCostMap([vbRow.rmItemCode]);
-          cost = rawMap.get(vbRow.rmItemCode);
-          if (cost === undefined) {
-            const supplyMap = await buildRmCostMap([vbRow.rmItemCode]);
-            cost = supplyMap.get(vbRow.rmItemCode);
-          }
+          cost = (await bomProductCost(vbRow.bomId, !!preMeta && isActuated(preMeta))).cost ?? undefined;
           if (cost !== undefined && cost !== null) {
             await recalculateItem(itemId, { productCost: cost });
           }
@@ -127,7 +122,7 @@ export async function maybeUpdateProductCostFromNewCode(itemId: string, newCode:
       }
     }
     // Zero or single but VerifyBom miss â†’ fallback to sheet DIRECT_M2M BOM
-    // PRIORITY: Raw Materials wins; SupplyHistory fallback
+    // Raw Materials cost only: Supply History is our sale value, never a cost
     // Non-override: only fill missing productCost/availableStock/bomType
     {
       const bom = await getBomEntry(newCode);
@@ -136,10 +131,6 @@ export async function maybeUpdateProductCostFromNewCode(itemId: string, newCode:
         if (needProductCost) {
           const rawMap = await buildRawMaterialsCostMap([bom.rmItemCode]);
           cost = rawMap.get(bom.rmItemCode);
-          if (cost === undefined) {
-            const supplyMap = await buildRmCostMap([bom.rmItemCode]);
-            cost = supplyMap.get(bom.rmItemCode);
-          }
           if (cost !== undefined && cost !== null) {
             await recalculateItem(itemId, { productCost: cost });
           }

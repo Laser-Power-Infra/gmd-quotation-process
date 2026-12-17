@@ -12,7 +12,8 @@ import { serializeItem, serializeEnquiry } from "@/lib/costCalculator";
 import { loadRates } from "@/lib/rateLookup";
 import { recomputeCfSets } from "@/lib/cfSetItem";
 import { makeImageKey } from "@/lib/imageKey";
-import { buildDensityMap, computeBoltVolumeMm3, computeBoltWeightKg, computeNutBoltCost, computeNutWeightKg, encodeBoltWeight, parseNumber, resolveBoltMaterial, resolveBoltRateKey, resolveMocDensity } from "@/lib/technical/formulas";
+import { buildDensityMap, computeBoltLengthMm, computeNutBoltCost, encodeBoltWeight, hexBoltWeightKg, hexNutWeightKg, resolveBoltMaterial, resolveBoltRateKey, resolveMocDensity, resolveNominalBoltDiameter } from "@/lib/technical/formulas";
+import { loadFastenerRates } from "@/lib/cfSetItem";
 
 export async function updateSupplyHistoryFieldAction(
   id: string,
@@ -425,7 +426,7 @@ export async function recomputeCastingCosts(): Promise<number> {
  * weight and cost. MS/CS rows ignore the passed material and stay locked to the
  * flange MOC; every other MOC defaults to GI when no material is passed. The
  * BOLT WEIGHT cell encodes the result as `<weight>|<material>`; costs use the
- * material's per-kg `GMD_CASTING_RATE` rate.
+ * material's per-kg fastener rate (see `fastenerRates` in lib/cfSet.ts).
  */
 export async function updateFlangeBoltWeightAction(id: string, material: string) {
   "use server";
@@ -436,14 +437,11 @@ export async function updateFlangeBoltWeightAction(id: string, material: string)
       return { success: false, error: "Flange row not found." };
     }
 
-    const [densityRows, rateRows] = await Promise.all([
+    const [densityRows, fastener] = await Promise.all([
       prisma.density.findMany({
         select: { material: true, densityGmCm3: true },
       }),
-      prisma.lookupOption.findMany({
-        where: { type: "GMD_CASTING_RATE" },
-        select: { value: true },
-      }),
+      loadFastenerRates(),
     ]);
     const densityByMaterial = buildDensityMap(densityRows);
 
@@ -455,26 +453,13 @@ export async function updateFlangeBoltWeightAction(id: string, material: string)
           ? material
           : "GI";
 
-    const volume = computeBoltVolumeMm3(
-      parseNumber(flange.boltDiaMm),
-      parseNumber(flange.boltLengthMm),
-    );
+    const boltDia = resolveNominalBoltDiameter(flange.holeDia);
     const density = resolveMocDensity(chosen, densityByMaterial);
-    const weightKg = computeBoltWeightKg(volume, density);
-    const nutWeightKg = computeNutWeightKg(weightKg);
+    const weightKg = hexBoltWeightKg(boltDia, computeBoltLengthMm(flange.thicknessOfFlange), density);
+    const nutWeightKg = hexNutWeightKg(boltDia, density);
 
-    // Per-kg rate for the chosen material, from "KEY=rate" lookup rows.
     const rateKey = resolveBoltRateKey(chosen);
-    let ratePerKg: number | null = null;
-    if (rateKey != null) {
-      const rateRow = rateRows.find((r) => {
-        const eq = r.value.indexOf("=");
-        return eq !== -1 && r.value.slice(0, eq).trim() === rateKey;
-      });
-      if (rateRow) {
-        ratePerKg = parseNumber(rateRow.value.slice(rateRow.value.indexOf("=") + 1));
-      }
-    }
+    const ratePerKg = rateKey != null ? fastener[rateKey] ?? null : null;
     const { boltCost, nutCost } = computeNutBoltCost(
       weightKg,
       nutWeightKg,
@@ -485,7 +470,7 @@ export async function updateFlangeBoltWeightAction(id: string, material: string)
       where: { id },
       data: {
         boltWeight: encodeBoltWeight(weightKg, chosen),
-        nutWeight: nutWeightKg != null ? nutWeightKg.toFixed(2) : "",
+        nutWeight: nutWeightKg != null ? nutWeightKg.toFixed(3) : "",
         boltCost: boltCost != null ? boltCost.toFixed(2) : "",
         nutCost: nutCost != null ? nutCost.toFixed(2) : "",
       },

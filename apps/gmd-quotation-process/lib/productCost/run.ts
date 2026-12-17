@@ -18,6 +18,7 @@ import { parseSource } from "./sources";
 import { parseReviewValues, type ReviewPrice } from "./review";
 import { type CostChange, type LinePlan, planLineUpdates } from "./quotationLines";
 import { isActuatorCandidate } from "@/lib/actuatorCost";
+import { bomIdsUsing, loadBomLineChanges } from "@/lib/bomCost-server";
 import { recalculateItem } from "@/lib/costCalculator";
 import { colLetter, flag, num, SETTING_DEFS, type Settings, validateSetting, withDefaults } from "./settings";
 
@@ -31,7 +32,9 @@ export interface StoredRun { rows: PlanRow[]; writeBacks: WriteBack[]; issues: I
 
 export async function loadSettings(): Promise<Settings> {
   const rows = await prisma.productCostSetting.findMany();
-  return withDefaults(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+  // The settings page is gone (Puja, 17 Dec 2026: cost lives on Raw Material only). A blank saved there means "default",
+  // and every item is updated automatically.
+  return { ...withDefaults(Object.fromEntries(rows.filter((r) => r.value?.trim() && !/=\s*,/.test(r.value)).map((r) => [r.key, r.value]))), SCOPE_ALL_ITEMS: "1", AUTO_APPLY: "1" };
 }
 
 /** Saves the changed keys only; refused as a whole when any value is unusable. Every change is in MasterAuditLog. */
@@ -61,10 +64,10 @@ async function loadQuotes(s: Settings): Promise<{ quotes: RawQuote[]; issues: Is
   const cv = parseSource(await readTab(cvId(s), s.CV_TAB), { source: "CV", columns: s.CV_COLUMNS, fallbackCurrency: null });
   const issues = [...cv.issues];
   let tina: RawQuote[] = [];
-  if (!s.TINA_SPREADSHEET_ID || !s.TINA_TAB) issues.push({ source: "TINA", row: 0, reason: "Tina's rate list not set up (settings: spreadsheet id, tab, columns) – not read" });
+  if (!s.TINA_TAB) issues.push({ source: "TINA", row: 0, reason: "Tina's rate list not set up (settings: spreadsheet id, tab, columns) – not read" });
   else {
     try {
-      const t = parseSource(await readTab(s.TINA_SPREADSHEET_ID, s.TINA_TAB), { source: "TINA", columns: s.TINA_COLUMNS, fallbackCurrency: /INR/i.test(s.TINA_CURRENCY) ? "INR" : "USD", supplier: s.TINA_SUPPLIER || "Tina" });
+      const t = parseSource(await readTab(s.TINA_SPREADSHEET_ID || cvId(s), s.TINA_TAB), { source: "TINA", columns: s.TINA_COLUMNS, fallbackCurrency: /INR/i.test(s.TINA_CURRENCY) ? "INR" : "USD", supplier: s.TINA_SUPPLIER || "Tina" });
       tina = t.quotes; issues.push(...t.issues);
     } catch (e) { issues.push({ source: "TINA", row: 0, reason: `Tina's rate list could not be read: ${e instanceof Error ? e.message : e}` }); }
   }
@@ -299,21 +302,24 @@ export async function pushToQuotationLines(changes: CostChange[], by: string): P
   const out: LineSyncResult = { updated: 0, left: [], failed: [] };
   if (!changes.length) return out;
   const codes = [...new Set(changes.map((c) => c.code.trim().toUpperCase()))];
+  const usingBoms = await bomIdsUsing(codes);
   const rows = await prisma.enquiryItem.findMany({
-    where: { AND: [PENDING_LINE_WHERE, { OR: [{ rmItemCode: { in: codes } }, { costRefCode: { in: codes } }] }] },
+    where: { AND: [PENDING_LINE_WHERE, { OR: [{ rmItemCode: { in: codes } }, { costRefCode: { in: codes } }, { bomId: { in: usingBoms } }] }] },
     select: { id: true, itemName: true, bomId: true, costRefCode: true, rmItemCode: true, parentItemId: true, productCost: true, bareValveCost: true, actuatorBreakdown: true, operationType: true, itemType: true, actCode: true, gbCode: true, enquiry: { select: { apm: true } } },
   });
   const n = (d: Prisma.Decimal | null) => (d == null ? null : Number(d));
+  const actuatedRow = (r: (typeof rows)[number]) => isActuatorCandidate(r) && (r.actCode != null || r.gbCode != null || r.actuatorBreakdown != null);
+  const bomLines = await loadBomLineChanges(rows.map((r) => ({ id: r.id, bomId: r.bomId, rmItemCode: r.rmItemCode, actuated: actuatedRow(r) })), changes);
   const plan = planLineUpdates(rows.map((r) => ({
     id: r.id, docket: r.enquiry.apm, itemName: r.itemName, bomId: r.bomId, costRefCode: r.costRefCode, rmItemCode: r.rmItemCode, parentItemId: r.parentItemId,
     productCost: n(r.productCost), bareValveCost: n(r.bareValveCost),
     actuatorTotal: (r.actuatorBreakdown as { total?: number | null } | null)?.total ?? null,
-    actuated: isActuatorCandidate(r) && (r.actCode != null || r.gbCode != null || r.actuatorBreakdown != null),
-  })), changes);
+    actuated: actuatedRow(r),
+  })), changes, bomLines);
   const { applyActuatorToItem } = await import("@/lib/actuatorItem");
   for (const p of plan) {
     const who = { code: p.code, docket: p.docket, itemName: p.itemName };
-    if (p.action === "LEFT") { out.left.push({ ...who, reason: p.reason! }); continue; }
+    if (p.action === "LEFT" || p.newCost == null) { out.left.push({ ...who, reason: p.reason ?? "no cost" }); continue; }
     try {
       if (p.actuated) {
         // The bare valve cost is the RM cost; the total (valve + actuator + gearbox + adaptor + assembly) is re-priced from it.
@@ -356,6 +362,13 @@ export async function syncQuotationLinesFromAppliedCosts(by: string): Promise<Li
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const money = (n: number | null) => (n == null ? "blank" : `₹${Math.round(n).toLocaleString("en-IN")}`);
 
+/** "Update costs now" on Raw Material: the nightly work at once, without the mail. */
+export async function updateCostsNow(by: string): Promise<{ written: number; skipped: number; linesUpdated: number; noRate: number; toCheck: number; sheetRowsNotUsed: number }> {
+  const { runId, summary } = await runDry("MANUAL", by);
+  const applied = summary.changes + summary.writeBacks > 0 ? await applyRun(runId, null, by) : null;
+  return { written: applied?.written ?? 0, skipped: applied?.skipped.length ?? 0, linesUpdated: applied?.lines.updated ?? 0, noRate: summary.noRate, toCheck: summary.kept, sheetRowsNotUsed: summary.issues };
+}
+
 /** Nightly: a dry run, then (AUTO_APPLY on) the same Apply as the button, then the mail of what changed and the flags. */
 export async function runNightly(): Promise<{ runId: string; summary: Plan["summary"]; applied: ApplyResult | null; applyError: string | null; mailed: boolean; mailError: string | null }> {
   const { runId, summary, settingsNote } = await runDry("NIGHTLY", "system:nightly");
@@ -377,7 +390,7 @@ export async function runNightly(): Promise<{ runId: string; summary: Plan["summ
     : applyError ? `<p><b>Automatic apply failed: ${esc(applyError)}</b> – nothing was written.</p>` : "";
   const html = `<p>Product cost run ${new Date().toISOString().slice(0, 10)}${applied ? "" : " – dry run, nothing was changed"}.</p>${appliedLine}
 <p>${summary.changes} cost changes${applied ? "" : " waiting for Apply"} · ${summary.flagged} flagged · ${summary.noRate} without a rate · ${summary.writeBacks} RM codes for CONSOLIDATED_VALVES · ${summary.issues} sheet rows not used.<br>${esc(settingsNote.join(" · "))}</p>
-${base ? `<p><a href="${base}/raw_material/product_cost?run=${runId}">Open the dry run</a></p>` : ""}
+${base ? `<p><a href="${base}/raw_material">Open Raw Material</a></p>` : ""}
 <table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;font-size:12px"><tr><th>RM code</th><th>Item</th><th>Old</th><th>New</th><th>Flags</th></tr>${lines}</table>
 ${flagged.length > 300 ? `<p>… ${flagged.length - 300} more on the page.</p>` : ""}${issues ? `<p>Sheet rows not used:</p><ul>${issues}</ul>` : ""}`;
   const text = `Product cost dry run: ${summary.changes} changes, ${summary.flagged} flagged, ${summary.noRate} without a rate.\n` + flagged.slice(0, 300).map((r) => `${r.code} ${money(r.oldCost)} -> ${money(r.newCost)}: ${r.flags.join("; ")}`).join("\n");

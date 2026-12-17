@@ -2,7 +2,7 @@
 // A quote matches an RM item only when all six agree exactly (a blank on one side matches only a blank on the other),
 // so IS 1538 and IS 9523 (or any two standards) are never mixed.
 
-export interface Attrs { type: string | null; seat: string | null; pn: string | null; dn: number | null; moc: string | null; std: string | null; actuated: boolean }
+export interface Attrs { type: string | null; seat: string | null; pn: string | null; dn: number | null; moc: string | null; std: string | null; actuated: boolean; variant?: string }
 
 const TYPES: [RegExp, string][] = [
   [/\bTPAV\b|TRIPLE[\s-]*PURPOSE|TRI[\s-]*PURPOSE/i, "TPAV"],
@@ -42,7 +42,7 @@ export const parseType = (t: string) => first(t, TYPES);
 export const parseMoc = (t: string) => first(t, MOCS);
 
 export function parseSeat(t: string): string | null {
-  if (/RESILIENT|SOFT[\s-]*SEAT|\bRS\b|RUBBER[\s-]*SEAT/i.test(t)) return "RESILIENT";
+  if (/RESILIENT|SOFT[\s-]*SEAT|\bRS\b|RUBBER[\s-]*SEAT|METAL[\s-]*TO[\s-]*RUBBER/i.test(t)) return "RESILIENT";
   if (/METAL[\s-]*(?:SEAT|TO[\s-]*METAL)|SLUICE[\s-]*VALVE[\s-]*-?\s*METAL/i.test(t)) return "METAL";
   return null;
 }
@@ -77,6 +77,23 @@ export function parseStd(t: string): string | null {
 
 export const isActuatedText = (t: string) => /ACTUAT|MOTORI[SZ]ED|\bMOV\b|\bEOV\b|ELECTRIC(?:AL(?:LY)?)?[\s-]*(?:OPERATED|ACTUATED)/i.test(t);
 
+// Make-up words that change the price: a quote and an RM item match only when both carry the same ones, so a wafer
+// valve never prices a flanged one, nor a body casting a whole valve.
+const VARIANTS: [RegExp, string][] = [
+  [/WAFER/, "WAFER"], [/\bLUG/, "LUG"], [/NON[\s-]*RISING|\bNRS\b/, "NRS"], [/(?<!NON[\s-]*)\bRISING/, "RISING"],
+  [/THICK/, "THICK"], [/DUAL[\s-]*PLATE|DOUBLE[\s-]*DOOR/, "DUAL PLATE"], [/SWING/, "SWING"], [/SILENT|AXIAL|NOZZLE/, "SILENT"],
+  [/DOUBLE[\s-]*ECC/, "DOUBLE ECC"], [/TRIPLE[\s-]*(?:ECC|OFFSET)/, "TRIPLE ECC"], [/GEAR/, "GEAR"], [/LEVER/, "LEVER"], [/BARE/, "BARE"],
+  [/EXTENSION|EXTENDED/, "EXTENSION"], [/BY[\s-]*PASS/, "BYPASS"], [/TAMPER/, "TAMPER"], [/SMALL[\s-]*ORIFICE/, "SMALL ORIFICE"], [/ISOLAT/, "ISOLATION"],
+  [/\bSETS?\b|SPARE|CASTING|\bBODY\b|\bDISCS?\b|\bWEDGE\b|\bBONNET\b|\bBBD\b|SPINDLE|\bSTEM\b|\bBUSH\b|GASKET|\bFLOAT\b|\bPARTS?\b/, "PART"],
+];
+export function variantOf(text: string): string {
+  // "Body: DI, Disc: DI, Seat: EPDM" names the materials of a whole valve, not parts.
+  const t = text.toUpperCase().replace(/\b(?:BODY|DISC|SEAT|STEM|WEDGE|BONNET)\s*:/g, " ");
+  return VARIANTS.filter(([re]) => re.test(t)).map(([, v]) => v).sort().join("+");
+}
+/** "Body: DI, Disc: SS304, Seat: EPDM" -> "DI": the valve's MOC is its body. */
+export const bodyMoc = (t: string) => /BODY\s*:\s*([^,;/]+)/i.exec(t)?.[1]?.trim() ?? t;
+
 /** From one free text (a quote row's description). Specific columns, when given, win per attribute. */
 export function attrsOf(text: string, cols: Partial<Record<"type" | "seat" | "pn" | "size" | "moc" | "std", string>> = {}): Attrs {
   const pick = <T>(col: string | undefined, parse: (s: string) => T | null): T | null => (col?.trim() ? parse(col) ?? null : null) ?? parse(text);
@@ -85,9 +102,10 @@ export function attrsOf(text: string, cols: Partial<Record<"type" | "seat" | "pn
     seat: pick(cols.seat, parseSeat),
     pn: pick(cols.pn, parsePn),
     dn: pick(cols.size, (s) => parseDn(s) ?? (/^\s*(\d{2,4})\s*$/.exec(s) ? Number(s.trim()) : null)),
-    moc: pick(cols.moc, parseMoc),
+    moc: pick(cols.moc && bodyMoc(cols.moc), parseMoc),
     std: pick(cols.std, parseStd),
     actuated: isActuatedText(`${text} ${cols.type ?? ""}`),
+    variant: variantOf(`${text} ${cols.type ?? ""} ${cols.moc ?? ""}`),
   };
 }
 
@@ -124,5 +142,5 @@ export function stdClash(a: string | null, b: string | null): boolean {
 }
 
 export function sameItem(a: Attrs, b: Attrs): boolean {
-  return matchable(a) && matchable(b) && !stdClash(a.std, b.std) && matchKey(a) === matchKey(b);
+  return matchable(a) && matchable(b) && !stdClash(a.std, b.std) && (a.variant ?? "") === (b.variant ?? "") && matchKey(a) === matchKey(b);
 }

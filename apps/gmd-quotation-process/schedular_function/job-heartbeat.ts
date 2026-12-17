@@ -94,3 +94,14 @@ export async function readSyncHealth(now = new Date()): Promise<SyncHealthRow[]>
 /** e.g. "10 Nov 2026, 09:00 am", in IST whatever the server's timezone. */
 export const istTime = (d: Date) =>
   d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+
+/** True from 2 am IST until the product cost update has succeeded that day. */
+export async function productCostDue(now = new Date()): Promise<boolean> {
+  const row = await prisma.engineeringSync.findUnique({ where: { tabKey: KEY + "product-cost" }, select: { syncedAt: true } });
+  return isDueToday(row?.syncedAt ?? null, now);
+}
+
+export function isDueToday(last: Date | null, now: Date, fromHour = 2): boolean {
+  const ist = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString();
+  return Number(ist(now).slice(11, 13)) >= fromHour && (!last || ist(last).slice(0, 10) < ist(now).slice(0, 10));
+}

@@ -10,7 +10,8 @@ import { correctItemType } from "@/lib/itemTypePatterns";
 import { DETAILS_FIELDS, pnFromName, type AutoFillChange, type DetailsField } from "@/lib/detailsCheck";
 import { getDefaultVaPercent } from "@/lib/vaValidation";
 import { recomputeItemCodeForValues, fetchBomIdSet, refreshItemCodeForItem, syncGmdItemCodes, clearBomIdCache } from "@/lib/gmdItemCodeLookup";
-import { fetchBomRows, buildRmCostMap, DIRECT_M2M, getBomEntry, getCachedBomRows, clearBomCache } from "@/lib/gmdBomCostLookup";
+import { fetchBomRows, DIRECT_M2M, getBomEntry, getCachedBomRows, clearBomCache } from "@/lib/gmdBomCostLookup";
+import { bomProductCost, loadBomCosts } from "@/lib/bomCost-server";
 import { update2to1CostForItems, buildRawMaterialsCostMap, clear2to1BomCache } from "@/lib/gmd2to1CostLookup";
 import { getDistinctBomIds, getNoUseBomIdSet, clearVerifyBomCache, findBomForItem, getBomCandidates } from "@/lib/verifyBomLookup";
 import { getRmStockMap, getRmTypeMap, syncDirectM2MAvailableStock } from "@/lib/directM2MStockLookup";
@@ -37,6 +38,9 @@ async function maybeBackCalculateBomFromRmType(itemId: string, selectedRmType: s
       size: true,
       pnRating: true,
       operationType: true,
+      actCode: true,
+      gbCode: true,
+      actuatorBreakdown: true,
     },
   });
   if (!current) return null;
@@ -102,14 +106,8 @@ async function maybeBackCalculateBomFromRmType(itemId: string, selectedRmType: s
 
   // If productCost was null, auto-fill it and recalculate
   if (current.productCost === null && match.rmItemCode) {
-    let cost: number | undefined;
-    const rawMap = await buildRawMaterialsCostMap([match.rmItemCode]);
-    cost = rawMap.get(match.rmItemCode);
-    if (cost === undefined) {
-      const supplyMap = await buildRmCostMap([match.rmItemCode]);
-      cost = supplyMap.get(match.rmItemCode);
-    }
-    if (cost !== undefined && cost !== null) {
+    const { cost } = await bomProductCost(match.bomId, isActuated(current));
+    if (cost !== null) {
       const recalc = await recalculateItem(itemId, { productCost: cost });
       if (recalc) return recalc;
     }
@@ -447,13 +445,8 @@ export async function updateItemFieldAction(
                   await prisma.enquiryItem.update({ where: { id: itemId }, data: dataToUpdate });
 
                   // Re-derive cost for the new raw material
-                  const rawMap = await buildRawMaterialsCostMap([vbRow.rmItemCode]);
-                  let cost = rawMap.get(vbRow.rmItemCode);
-                  if (cost === undefined) {
-                    const supplyMap = await buildRmCostMap([vbRow.rmItemCode]);
-                    cost = supplyMap.get(vbRow.rmItemCode);
-                  }
-                  if (cost !== undefined && cost !== null) {
+                  const { cost } = await bomProductCost(vbRow.bomId, isActuated(afterCode));
+                  if (cost !== null) {
                     await recalculateItem(itemId, { productCost: cost });
                   }
                 }
@@ -516,13 +509,8 @@ export async function updateItemFieldAction(
               }
               await prisma.enquiryItem.update({ where: { id: itemId }, data: dataToUpdate });
 
-              const rawMap = await buildRawMaterialsCostMap([vbRow.rmItemCode]);
-              let cost = rawMap.get(vbRow.rmItemCode);
-              if (cost === undefined) {
-                const supplyMap = await buildRmCostMap([vbRow.rmItemCode]);
-                cost = supplyMap.get(vbRow.rmItemCode);
-              }
-              if (cost !== undefined && cost !== null) {
+              const { cost } = await bomProductCost(vbRow.bomId, !!freshItem && isActuated(freshItem));
+              if (cost !== null) {
                 await recalculateItem(itemId, { productCost: cost });
               }
             }
@@ -606,16 +594,9 @@ export async function selectBomIdAction(itemId: string, bomId: string | null) {
     // The stock just written may change the promised schedule; recompute before returning the row.
     await syncDeliveryScheduleForItem(itemId);
     // Auto-fill productCost if blank
-    // PRIORITY: Raw Materials wins; SupplyHistory fallback
     if (item.productCost === null && vbRow.rmItemCode) {
-      let cost: number | undefined;
-      const rawMap = await buildRawMaterialsCostMap([vbRow.rmItemCode]);
-      cost = rawMap.get(vbRow.rmItemCode);
-      if (cost === undefined) {
-        const supplyMap = await buildRmCostMap([vbRow.rmItemCode]);
-        cost = supplyMap.get(vbRow.rmItemCode);
-      }
-      if (cost !== undefined && cost !== null) {
+      const { cost } = await bomProductCost(vbRow.bomId, isActuated(item));
+      if (cost !== null) {
         const recalc = await recalculateItem(itemId, { productCost: cost });
         if (recalc) return { success: true, data: recalc };
       }
@@ -777,7 +758,7 @@ export async function fetchErpItemCodesAction(itemIds: string[]) {
 }
 
 // Fill blank productCost from raw material (BOM DIRECT M2M) costs, triggered via UI button
-// PRIORITY: Raw Materials (GMDUpdateItem.cost) wins; SupplyHistory is fallback. Fixes FSD040002 -> RSD110023 (4900)
+// Raw Materials (GMDUpdateItem.cost) only. Fixes FSD040002 -> RSD110023 (4900)
 export async function updateProductCostFromBomAction(itemIds: string[]) {
   await requireAccess();
   const denied = await loginRequired(); if (denied) return denied;
@@ -825,19 +806,13 @@ export async function updateProductCostFromBomAction(itemIds: string[]) {
     }
 
     const rmCodes = [...new Set([...bomRows.map((r) => r.rmItemCode), ...[...verifyPick.values()].map((p) => p.rmItemCode)])];
-    // Raw Materials primary, SupplyHistory fallback (commented out primary supply path per requirement)
     const stockMap = await getRmStockMap(rmCodes);
     const rmTypeMap = await getRmTypeMap(rmCodes);
-    const rawCostMap = await buildRawMaterialsCostMap(rmCodes);
-    let costMap = rawCostMap;
-    const missing = rmCodes.filter((c) => !rawCostMap.has(c));
-    if (missing.length > 0) {
-      // Fallback: SupplyHistory legacy path â€” only for codes missing in Raw Materials
-      const supplyMap = await buildRmCostMap(missing);
-      for (const [k, v] of supplyMap) {
-        if (!costMap.has(k)) costMap.set(k, v);
-      }
-    }
+    // A line with a BOM takes the whole BOM (every open part, qty x rate); the Item Creation sheet's single RM is the
+    // fallback. Supply History is our sale value, so it is never used as a cost.
+    const costMap = await buildRawMaterialsCostMap(rmCodes);
+    const actuatedIds = new Set(items.filter((i) => isActuated(i)).map((i) => i.id));
+    const bomCostOf = await loadBomCosts([...verifyPick].map(([id, p]) => ({ bomId: p.bomId, actuated: actuatedIds.has(id) })));
 
     const updatedItems: ReturnType<typeof serializeItem>[] = [];
     let updated = 0;
@@ -959,14 +934,15 @@ export async function updateProductCostFromBomAction(itemIds: string[]) {
         continue;
       }
       // Primary sheet has candidate - handle productCost only if needed, stock/bomType respect present checks
-      const cost = costMap.get(bom.rmItemCode);
+      const whole = pick ? bomCostOf(pick.bomId, actuatedIds.has(item.id)) : null;
+      const cost = whole ? whole.cost : costMap.get(bom.rmItemCode);
       try {
         let didCostUpdate = false;
         if (needProductCost && cost !== undefined && cost !== null) {
           await recalculateItem(item.id, { productCost: cost });
           didCostUpdate = true;
         } else if (needProductCost) {
-          noCostRmCodes.add(bom.rmItemCode);
+          for (const c of whole?.missing.length ? whole.missing : [bom.rmItemCode]) noCostRmCodes.add(c);
         }
 
         // Never overwrite a BOM ID already on the row (e.g. picked from the dropdown).
@@ -1029,7 +1005,7 @@ export async function updateProductCostFromBomAction(itemIds: string[]) {
     if (updated === 0 && indentRefFilled === 0) {
       const errMsgs: string[] = [];
       if (noCostRmCodes.size > 0) {
-        errMsgs.push(`No cost found in Raw Materials or Supply History for RM Code(s): ${[...noCostRmCodes].join(", ")}.`);
+        errMsgs.push(`No cost found in Raw Materials for RM Code(s): ${[...noCostRmCodes].join(", ")}.`);
       }
       if (noBomItemCodes.size > 0) {
         errMsgs.push(`No DIRECT M2M BOM recipe found for Item Code(s): ${[...noBomItemCodes].join(", ")}.`);

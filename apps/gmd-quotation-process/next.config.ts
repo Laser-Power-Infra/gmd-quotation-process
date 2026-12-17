@@ -9,7 +9,10 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["unpdf"],
   // Old bookmarks: the Indent Checking page lives at /indent_listing.
   async redirects() {
-    return [{ source: "/indent_checking", destination: "/indent_listing", permanent: true }];
+    return [
+      { source: "/indent_checking", destination: "/indent_listing", permanent: true },
+      { source: "/raw_material/product_cost", destination: "/raw_material", permanent: false },
+    ];
   },
   experimental: {
     serverActions: {

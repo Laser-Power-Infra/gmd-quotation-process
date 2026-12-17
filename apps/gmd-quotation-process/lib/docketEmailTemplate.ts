@@ -33,6 +33,8 @@ export interface DocketEmailData {
   paymentTerms?: string;
   freight?: string;
   deliverySchedule?: string;
+  /** Enquired items this offer does not cover yet (no cost); named so the client does not read the offer as complete. */
+  leftOut?: string[];
   /** Public URL of the Offer PDF (Drive "anyone with link" link). */
   pdfUrl: string;
   /** Attachment file name, used as the fallback link label. */
@@ -135,6 +137,11 @@ export function buildDocketEmailHtml(data: DocketEmailData): string {
               data.revised
                 ? `
             <p style="margin:16px 0 0 0;">This mail is sent revising the prices of our earlier offer.</p>`
+                : ""
+            }${
+              data.leftOut?.length
+                ? `
+            <p style="margin:16px 0 0 0;">Our offer for the following item${data.leftOut.length > 1 ? "s" : ""} will be sent separately: ${data.leftOut.map(esc).join("; ")}.</p>`
                 : ""
             }
           </td>

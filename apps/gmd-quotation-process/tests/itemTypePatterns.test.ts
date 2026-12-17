@@ -227,11 +227,14 @@ test('correctItemType forces TPAV for any air-valve name with a wrong stored typ
 
 import { detectCfSet } from '../lib/cfSet.js'
 
-test('detectCfSet: valve text asking for flanges / fasteners / gaskets ticks "flange"', () => {
+test('detectCfSet: valve text asking for flanges / fasteners / gaskets ticks the parts asked for', () => {
   assert.deepEqual(detectCfSet('CI Sluice Valve 100mm PN10 with companion flanges', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['flange'])
   assert.deepEqual(detectCfSet('DI Butterfly valve DN200 with CF, bolts & nuts', 'BUTTERFLY VALVE'), ['flange'])
-  assert.deepEqual(detectCfSet('Sluice valve DN80 with fasteners', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['flange'])
-  assert.deepEqual(detectCfSet('Sluice valve DN80 with gaskets', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['flange'])
+  assert.deepEqual(detectCfSet('Sluice valve DN80 with fasteners', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['nut and bolt'])
+  assert.deepEqual(detectCfSet('Sluice valve DN80 with gaskets', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['gasket'])
+  assert.deepEqual(detectCfSet('Sluice Valve 100MM,With Nut Bolt & Gaskets', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['gasket', 'nut and bolt'])
+  assert.deepEqual(detectCfSet('Air valve 50 mm with SS nut-bolts and gaskets', 'TPAV'), ['gasket', 'nut and bolt'])
+  assert.deepEqual(detectCfSet('Sluice valve DN80 with gaskets and nut bolts', 'SLUICE VALVE-RESILIENT-NON-RISING'), ['gasket', 'nut and bolt'])
 })
 
 test('detectCfSet: plain valves and standalone parts are left alone', () => {
@@ -248,6 +251,8 @@ test('detectCfSet: the valve describing its own build is not a CF request', () =
   assert.deepEqual(detectCfSet('DI Sluice Valve DN100, EPDM bonnet gasket, SS bolts & nuts', t), [])
   assert.deepEqual(detectCfSet('Double flanged sluice valve DN150 PN16', t), [])
   assert.deepEqual(detectCfSet('SS CF8M body sluice valve DN50', t), [])
-  assert.deepEqual(detectCfSet('Sluice valve DN80 with bolts and nuts', t), ['flange'])
+  assert.deepEqual(detectCfSet('Sluice valve DN80 with bolts and nuts', t), ['nut and bolt'])
+  // Already priced inside the valve by hand: "incl." must not add a second set.
+  assert.deepEqual(detectCfSet('TEM - DI Sluice Valve 100 MM, PN16, incl. SS nut-bolts & gaskets', t), [])
   assert.deepEqual(detectCfSet('Sluice valve DN80 with C.F.', t), ['flange'])
 })

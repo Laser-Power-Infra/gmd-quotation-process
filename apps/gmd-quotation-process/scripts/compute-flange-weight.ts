@@ -6,11 +6,11 @@ import {
   buildDensityMap,
   computeBoltLengthMm,
   computeBoltVolumeMm3,
-  computeBoltWeightKg,
   computeCastingCost,
   computeFlangeWeightRange,
   computeNutBoltCost,
-  computeNutWeightKg,
+  hexBoltWeightKg,
+  hexNutWeightKg,
   decodeBoltWeight,
   encodeBoltWeight,
   formatBoltDimension,
@@ -22,7 +22,8 @@ import {
   resolveNominalBoltDiameter,
   toFixedString,
 } from "../lib/technical/formulas";
-import { gasketFields } from "../lib/cfSet";
+import { fastenerRates, gasketFields } from "../lib/cfSet";
+import { parseRateRows } from "../lib/rateRows";
 
 /**
  * Backfill `Flange.totalWeightKg` (+ `totalWeightTolerancePlus`,
@@ -62,8 +63,9 @@ async function main() {
       : "DRY RUN — no changes will be made",
   );
 
-  const [gasketRateRow, densityRows, rateRows, flanges] = await Promise.all([
+  const [gasketRateRow, fastenerRows, densityRows, rateRows, flanges] = await Promise.all([
     prisma.lookupOption.findFirst({ where: { type: "CF_GASKET_RATE", value: { startsWith: "RUBBER=" } } }),
+    prisma.lookupOption.findMany({ where: { type: "CF_FASTENER_RATE" }, select: { value: true } }),
     prisma.density.findMany({ select: { material: true, densityGmCm3: true } }),
     prisma.lookupOption.findMany({
       where: { type: "GMD_CASTING_RATE" },
@@ -91,6 +93,11 @@ async function main() {
   for (const [key, rate] of castingRates) {
     console.log(`  ${key} = ${rate}`);
   }
+
+  const fastener = fastenerRates(
+    parseRateRows(fastenerRows, ["GI", "CS", "SS", "AS"]).rates,
+    Object.fromEntries([...castingRates].map(([k, v]) => [k, String(v)])),
+  );
 
   let computed = 0;
   let costComputed = 0;
@@ -134,7 +141,7 @@ async function main() {
     const boltStr = boltLength != null ? toFixedString(boltLength, 2) : "";
     if (boltLength != null) boltComputed++;
 
-    // Bolt diameter is the largest nominal that fits the bolt hole; likewise
+    // Bolt diameter is the largest nominal that leaves the hole clearance; likewise
     // independent of the weight path.
     const boltDia = resolveNominalBoltDiameter(flange.holeDia);
     const boltDiaStr = boltDia != null ? toFixedString(boltDia, 2) : "";
@@ -145,7 +152,7 @@ async function main() {
     const boltDimensionStr = boltDimension ?? "";
     if (boltDimension != null) boltDimentionComputed++;
 
-    // Bolt volume / weight / nut weight (cylinder), stored as "<weight>|MOC".
+    // Bolt volume / weight / nut weight (hex bolt with head, hex nut), stored as "<weight>|MOC".
     // MS/CS lock to the flange MOC; every other MOC keeps a stored SS/GI choice
     // (default GI). GI resolves to the canonical GALVANIZED IRON density.
     const boltMaterialBase = resolveBoltMaterial(flange.moc);
@@ -159,19 +166,19 @@ async function main() {
     const boltVolume = computeBoltVolumeMm3(boltDia, boltLength);
     const boltVolumeStr = boltVolume != null ? toFixedString(boltVolume, 2) : "";
     const boltDensity = resolveMocDensity(boltMaterial, densityByMaterial);
-    const boltWeightKg = computeBoltWeightKg(boltVolume, boltDensity);
-    const nutWeightKg = computeNutWeightKg(boltWeightKg);
+    const boltWeightKg = hexBoltWeightKg(boltDia, boltLength, boltDensity);
+    const nutWeightKg = hexNutWeightKg(boltDia, boltDensity);
     const boltWeightValue = encodeBoltWeight(boltWeightKg, boltMaterial);
-    const nutWeightStr = nutWeightKg != null ? toFixedString(nutWeightKg, 2) : "";
+    const nutWeightStr = nutWeightKg != null ? toFixedString(nutWeightKg, 3) : "";
     if (boltVolume != null) boltVolumeComputed++;
     if (boltWeightKg != null) boltWeightComputed++;
     if (nutWeightKg != null) nutWeightComputed++;
 
-    // Bolt/nut cost = weight × the material's per-kg casting rate. The nut shares
+    // Bolt/nut cost = weight × the material's per-kg fastener rate. The nut shares
     // the bolt's material; a missing rate leaves both lines blank.
     const boltRateKey = resolveBoltRateKey(boltMaterial);
     const boltRate =
-      boltRateKey != null ? castingRates.get(boltRateKey) ?? null : null;
+      boltRateKey != null ? fastener[boltRateKey] ?? null : null;
     const { boltCost, nutCost } = computeNutBoltCost(
       boltWeightKg,
       nutWeightKg,

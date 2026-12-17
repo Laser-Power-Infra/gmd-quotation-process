@@ -134,6 +134,7 @@ export async function findBomForItem(
       components: {
         orderBy: { createdAt: "asc" },
         select: {
+          noUse: true,
           rawMaterial: { select: { erpItemCode: true } },
           fullItem: { select: { itemCode: true } },
         },
@@ -141,10 +142,12 @@ export async function findBomForItem(
     },
   });
   if (!bom) return null;
+  const open = bom.components.filter((c) => (c.noUse ?? "").trim().toUpperCase() !== "NO USE");
+  const components = open.length ? open : bom.components;
   let rmItemCode: string | null = null;
-  if (!opts.actuated) rmItemCode = pickBomComponentCode(itemCode, bom.components);
+  if (!opts.actuated) rmItemCode = pickBomComponentCode(itemCode, components);
   else {
-    try { rmItemCode = pickBomComponentCode(itemCode, bom.components, await loadActuatorErpCodes()); }
+    try { rmItemCode = pickBomComponentCode(itemCode, components, await loadActuatorErpCodes()); }
     catch (e) { console.warn(`[findBomForItem] actuator codes unavailable, no cost component for ${itemCode}:`, e); }
   }
   return { bomId: bom.bomId, bomIdType: bom.bomIdType, rmItemCode };

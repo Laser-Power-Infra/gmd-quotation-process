@@ -51,6 +51,7 @@ import {
 } from "@/lib/gmd_lib/sheet-columns";
 import { buildLCascade } from "@gmd/dashboard/lib/lCascade";
 import { C_BATCH_HEADER, cBatchBadges, cBatchFilter } from "@/lib/gmd_lib/verify-bom-columns";
+import { updateCostsNowAction } from "./costActions";
 import { getUsdInrRateAction, setGMDUpdateTransferredAction, addTransferredBlankItemsAction, importTransferredExcelAction, transferFilteredByCodeAction, getTradingValveOptionsAction, getTransferCostMatchProposalsAction, applyTransferCostMatchAction, uploadSupplierRatesAction, uploadPcsWgtAction, type TransferCostMatchProposal } from "@/app/actions/gmdUpdate";
 import { getGMDCastingRatesAction, saveGMDCastingRateAction } from "@/app/actions/misc";
 import TransferCostMatchDialog from "../../components/gmd_dashboard/TransferCostMatchDialog";
@@ -412,6 +413,18 @@ export default function Home() {
     },
     [],
   );
+
+  const [costsUpdating, setCostsUpdating] = useState(false);
+  const [costNote, setCostNote] = useState<string | null>(null);
+  const handleUpdateCosts = async () => {
+    setCostsUpdating(true);
+    const res = await updateCostsNowAction();
+    setCostsUpdating(false);
+    if (!res.success) return setCostNote(res.error);
+    const d = res.data;
+    setCostNote(`${d.written} costs updated, ${d.linesUpdated} quotation lines updated, ${d.noRate} items without a rate, ${d.toCheck} to check.`);
+    void fetchData();
+  };
 
   const refreshRate = useCallback(async () => {
     const res = await getUsdInrRateAction(true);
@@ -1599,6 +1612,19 @@ export default function Home() {
                 onSync={handleSync}
                 syncing={syncing}
               />
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleUpdateCosts}
+                  disabled={costsUpdating}
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {costsUpdating ? "Updating costs..." : "Update costs now"}
+                </button>
+                <span className="text-sm text-muted-foreground" role="status">
+                  {costNote ?? "Costs also update by themselves every night from the supplier rate sheets."}
+                </span>
+              </div>
               <div
                 role="tablist"
                 aria-label="Raw material tables"

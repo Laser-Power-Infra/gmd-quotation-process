@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pendingValveCost, twoToOneUpdate } from '../lib/actuatorCost.js'
+import { pendingValveCost } from '../lib/actuatorCost.js'
 import { actuatorOp, bareValveOf, deriveMapKey, hasActuatorLink, isActuated, isActuatorCandidate, latestOffer, planActuator, SPECIAL_OEM, withoutProductCost } from '../lib/actuatorCost.js'
 import { handPicks, selectActuator, type Master } from '../lib/actuatorSelect.js'
 import { evaluateCostWarnings, COST_WARNING } from '../lib/costSanity.js'
@@ -117,7 +117,6 @@ test('only a linked ACT item counts as actuated; a legacy ACT row is not', () =>
 test('legacy ACT row with no link keeps its cost on refill; a linked pending row stays blank', () => {
   const legacy = { ...MAN, operationType: 'ACT', productCost: 777 }
   assert.equal(isActuated(legacy), false) // recalculateItem does not reroute: the refilled cost stays as written
-  assert.deepEqual(twoToOneUpdate(legacy, 50), { cost: 50 })
   assert.equal(run(legacy, legacy).productCost, 777) // a spec/dialog edit does not link or blank it either
   const pending = run({ ...MAN, operationType: 'ACT', size: '2500' }, MAN) // no MAPPING row for DN2500
   assert.equal(pending.productCost, null)

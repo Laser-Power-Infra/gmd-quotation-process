@@ -5,7 +5,7 @@ import { bandAmount, colIndex, colLetter, parseColumns, validateSetting, withDef
 import { chooseQuote, isExcluded, planProductCost, priceQuote, type ActuatorPricer, type RawQuote, type RmIn, type Usage } from '../lib/productCost/engine.js'
 import { parseRate, parseSource } from '../lib/productCost/sources.js'
 
-const S = (o: Record<string, string> = {}) => withDefaults({ USD_INR_RBI: '85', ...o })
+const S = (o: Record<string, string> = {}) => withDefaults({ USD_INR_RBI: '85', SCOPE_ALL_ITEMS: '0', ...o })
 const d = (s: string) => new Date(s)
 const q = (o: Partial<RawQuote> = {}): RawQuote => ({ source: 'CV', row: 2, code: 'RSV000100', desc: '', attrs: null, rate: 1000, currency: 'INR', supplier: 'ABC', offerNo: '', date: d('2026-10-01'), ...o })
 const rm = (code: string, name: string, cost: number | null = null, o: Partial<RmIn> = {}): RmIn => ({ code, itemNameAuto: name, cost, usd: null, ...o })
@@ -111,6 +111,9 @@ test('size order: a smaller size above a bigger one is scaled down and flagged',
   const r = row(p, 'SLV000100')!
   assert.equal(r.newCost, 6000) // 9000 x 100/150
   assert.match(r.flags.join(' '), /Size order/)
+  const wild = plan([q({ code: 'SLV000100', rate: 12000 }), q({ code: 'SLV000150', rate: 4000, row: 3 })], rms)
+  assert.equal(row(wild, 'SLV000100')!.newCost, 12000) // a bigger valve at a third of the price is the wrong one
+  assert.match(row(wild, 'SLV000100')!.flags.join(' '), /looks wrong/)
   const off = plan([q({ code: 'SLV000100', rate: 12000 }), q({ code: 'SLV000150', rate: 9000, row: 3 })], rms, { s: { SIZE_ORDER_CHECK: '0' } })
   assert.equal(row(off, 'SLV000100')!.newCost, 12000)
 })
@@ -217,4 +220,34 @@ test('Ready to apply = Will change with no flag', async () => {
   assert.ok(readyToApply(r as never))
   assert.ok(!readyToApply({ ...r, flags: ['Review: check'] } as never))
   assert.ok(!readyToApply({ ...r, status: 'KEPT' } as never))
+})
+
+test('sheet rows without an RM code match on the sheet columns, and only the same make-up', () => {
+  const cols = withDefaults({}).CV_COLUMNS
+  const r = (type: string, flange: string, moc = 'Body: DI, Disc: DI, Seat: EPDM') => { const x = Array(21).fill('-'); x[0] = type; x[1] = 'PN16'; x[2] = 'DN100'; x[3] = moc; x[4] = flange; x[7] = '$17.04'; x[20] = ''; return x }
+  const quotes = (rows: string[][]) => parseSource([[], ...rows], { source: 'CV', columns: cols, fallbackCurrency: null }).quotes
+  const wafer = rm('RCV000100', 'TV-CHECK VALVE-100MM-WAFER-DUCTILE IRON-PN-16'), flanged = rm('RCV000101', 'TV-CHECK VALVE-100MM-FLANGE TYPE-DUCTILE IRON-PN-16')
+  const p = plan(quotes([r('Wafer Check Valve', 'Wafer')]), [wafer, flanged])
+  assert.ok(row(p, 'RCV000100')!.newCost! > 0)
+  assert.equal(row(p, 'RCV000101')?.newCost ?? null, null)
+  const part = plan(quotes([r('Sluice Valve Body Casting', '-', 'DI')]), [rm('RSD000100', 'TV-SLUICE VALVE-100MM-DUCTILE IRON-PN-16')])
+  assert.equal(row(part, 'RSD000100')?.newCost ?? null, null)
+  assert.equal(attrsOf('x', { moc: 'Body: DI, Disc: SS304, Seat: EPDM' }).moc, 'DI')
+  assert.equal(attrsOf('TV-SLUICE VALVE-150MM-METAL TO RUBBER-DUCTILE IRON-NON RISING-PN-16').variant, 'NRS')
+})
+
+test('a rate row without an RM code fills a blank cost but never moves an existing one by more than 30%', () => {
+  const desc = 'SLUICE VALVE RESILIENT SEATED DI PN16 DN200 IS 14846'
+  const at = (cost: number | null) => row(plan([q({ code: null, desc, attrs: attrsOf(desc), rate: 1000 })], [rm('RSV000200', desc, cost)], { s: { SCOPE_ALL_ITEMS: '1' } }), 'RSV000200')!
+  assert.equal(at(null).status, 'CHANGE'); assert.equal(at(900).status, 'CHANGE')
+  assert.equal(at(5000).status, 'KEPT'); assert.match(at(5000).reason!, /30%/)
+  assert.equal(row(plan([q({ code: 'RSV000200', rate: 1000 })], [rm('RSV000200', desc, 5000)], { s: { SCOPE_ALL_ITEMS: '1' } }), 'RSV000200')!.status, 'CHANGE')
+})
+test('the nightly update is due once a day from 2 am IST', async () => {
+  const { isDueToday } = await import('../schedular_function/job-heartbeat.js')
+  const t = (s: string) => new Date(s)
+  assert.equal(isDueToday(null, t('2026-12-16T20:00:00Z')), false) // 1:30 am
+  assert.equal(isDueToday(null, t('2026-12-16T21:00:00Z')), true) // 2:30 am
+  assert.equal(isDueToday(t('2026-12-16T21:00:00Z'), t('2026-12-17T10:00:00Z')), false)
+  assert.equal(isDueToday(t('2026-12-16T10:00:00Z'), t('2026-12-16T21:00:00Z')), true)
 })

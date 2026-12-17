@@ -1,4 +1,5 @@
-import { twoToOneUpdate } from "@/lib/actuatorCost";
+import { isActuated } from "@/lib/actuatorCost";
+import { loadBomCosts } from "@/lib/bomCost-server";
 import { prisma } from "@/lib/prisma";
 import { sheets as googleSheets } from "@googleapis/sheets";
 import { getOAuthClient } from "@/lib/googleAuth";
@@ -190,20 +191,13 @@ export async function update2to1CostForItems(itemIds: string[]) {
     bomMap.set(r.itemCode, r);
   }
 
-  // Collect all consumption codes across matched 2:1 items
-  const allRmCodesSet = new Set<string>();
-  for (const r of bomRows) {
-    for (const c of r.consumptionCodes) {
-      allRmCodesSet.add(c);
-    }
-  }
-
-  const rmCostMap = await buildRawMaterialsCostMap([...allRmCodesSet]);
-
   const items = await prisma.enquiryItem.findMany({
     where: { id: { in: itemIds } },
     select: { id: true, erpItemCode: true, cost: true, operationType: true, itemType: true, actCode: true, gbCode: true, actuatorBreakdown: true },
   });
+
+  const matched = items.flatMap((i) => { const b = i.erpItemCode ? bomMap.get(i.erpItemCode) : undefined; return b?.bomId ? [{ bomId: b.bomId, actuated: isActuated(i) }] : []; });
+  const bomCostOf = await loadBomCosts(matched);
 
   const updatedItems: ReturnType<typeof serializeItem>[] = [];
   let updatedCount = 0;
@@ -225,21 +219,11 @@ export async function update2to1CostForItems(itemIds: string[]) {
       continue;
     }
 
-    // Sum costs of valid consumption item codes from Raw Materials cost map
-    let sumCost = 0;
-    let validConsumptionCount = 0;
-    for (const cCode of bomEntry.consumptionCodes) {
-      const cCost = rmCostMap.get(cCode);
-      if (cCost !== undefined && cCost !== null) {
-        sumCost += cCost;
-        validConsumptionCount++;
-      }
-    }
-
-    if (validConsumptionCount > 0 && sumCost > 0) {
-      // Recalculate item passing 'cost' explicitly
-      // Actuated items: the sum is the valve cost, so it goes through the actuator pricing (parts added, blank while pending).
-      const recalculated = await recalculateItem(item.id, twoToOneUpdate(item, sumCost));
+    // Every open part, qty x rate; blank when a part has no rate. The sum is the product cost, so the 8% and the
+    // docket's payment / inspection / PBG / transport % are added by recalculateItem like for any other item.
+    const { cost: sumCost, missing } = bomCostOf(bomEntry.bomId!, isActuated(item));
+    if (sumCost !== null) {
+      const recalculated = await recalculateItem(item.id, { productCost: sumCost });
 
       // Update BOM metadata on EnquiryItem
       await prisma.enquiryItem.update({
@@ -255,7 +239,7 @@ export async function update2to1CostForItems(itemIds: string[]) {
         updatedCount++;
       }
     } else {
-      noCostItemCodes.add(item.erpItemCode);
+      noCostItemCodes.add(missing.length ? `${item.erpItemCode} (no rate: ${missing.join(", ")})` : item.erpItemCode);
     }
   }
 

@@ -1,15 +1,59 @@
-import { computeFlangeWeightKg, decodeBoltWeight, parseNumber, resolveMocDensity } from "./technical/formulas";
+import {
+  computeBoltLengthMm,
+  computeFlangeWeightKg,
+  hexBoltWeightKg,
+  hexNutWeightKg,
+  parseNumber,
+  resolveMocDensity,
+  resolveNominalBoltDiameter,
+  washerWeightKg,
+} from "./technical/formulas";
 
 /**
- * "CF set" = 2 companion flanges + 2 gaskets + bolts + nuts for a valve, priced at
+ * "CF set" = companion flanges + gaskets + bolts + nuts + washers for a valve, priced at
  * quote time from the Technical Flange master and per-kg rates (CF_* lookup types).
  * Pure: the DB reads/writes live in lib/cfSetItem.ts.
  */
 
 /** First number in free text: "DN 50", "50MM", "PN-10/16" -> "50"/"50"/"10". */
-// shortcut: a "PN-10/16" rating matches on 10 only; split-rating rows need a real parser if they ever differ in cost.
 export function firstNumberKey(value: string | null | undefined): string | null {
   return /[0-9]+(?:\.[0-9]+)?/.exec(String(value ?? ""))?.[0] ?? null;
+}
+
+/** Every rating in the text, highest first: "PN-10/16" -> ["16", "10"]. The valve is supplied for the higher one. */
+export function pnKeys(value: string | null | undefined): string[] {
+  return [...new Set(String(value ?? "").match(/[0-9]+(?:\.[0-9]+)?/g) ?? [])].sort((a, b) => Number(b) - Number(a));
+}
+
+/** Rs/kg used for SS304 nuts, bolts and washers until CF_FASTENER_RATE SS is filled (Puja Agarwal, 16 Dec 2026). */
+export const DEFAULT_SS_FASTENER_RATE = 350;
+
+/**
+ * Rs/kg of nuts, bolts and washers by material. SS never falls back to the SS casting
+ * rate: that is the price of a casting, not of a fastener. GI and MS have no casting,
+ * so a rate typed for them on the Raw Material page is the fastener rate.
+ */
+export function fastenerRates(own: Record<string, string>, casting: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = { SS: DEFAULT_SS_FASTENER_RATE };
+  const take = (src: Record<string, string>, keys: string[]) => {
+    for (const k of keys) {
+      const n = parseNumber(src[k]);
+      if (n != null && n > 0) out[k] = n;
+    }
+  };
+  take(casting, ["GI", "MS"]);
+  take(own, Object.keys(own));
+  return out;
+}
+
+/** Material asked for in the fastener words themselves: "SS spindle ... GI bolts" is GI, "SS304 nut-bolts" is SS. */
+export function fastenerMaterial(itemText: string): "SS" | "AS" | "GI" {
+  const part = String.raw`(?:nuts?|bolts?|studs?|washers?|fasteners?)`;
+  const ss = String.raw`(?:S\.?S\.?|stainless(?:\s*steel)?)[\s-]*(?:3\d\d|A2|A4)?`;
+  if (new RegExp(String.raw`\b${ss}[\s-]+(?:hex\s+)?${part}\b`, "i").test(itemText)) return "SS";
+  if (new RegExp(String.raw`\b${part}\b[^,;.]{0,25}\b${ss}(?![a-z0-9])`, "i").test(itemText)) return "SS";
+  if (/\bAS\s+(?:nuts?|bolts?|studs?|fasteners?)\b/.test(itemText) || /\bB7\b/i.test(itemText)) return "AS";
+  return "GI";
 }
 
 const MOC_ALIASES: Record<string, string> = {
@@ -37,13 +81,22 @@ export function mocKeys(value: string | null | undefined): Set<string> {
 
 const STANDALONE_TYPES = new Set(["COMPANION FLANGE", "GASKET", "BOLTS OR NUTS"]);
 // Only an explicit request counts: "with flanged ends", "bonnet gasket" or "bolts & nuts" describe the valve's own build.
-const CF_TEXT = /with\s+(?:companion\s+)?flanges?\b|\bC\.?F\b|with\s+(?:fasteners?|gaskets?|bolts?\s*(?:&|and)\s*nuts?)\b/i;
+const CF_FLANGE_TEXT = /with\s+(?:companion\s+)?flanges?\b|\bC\.?F\b/i;
+const WITH = String.raw`\bwith\s+(?:(?:SS|GI|AS|MS|stainless\s+steel|rubber|SS\s*3\d\d|companion)[\s-]+)*`;
+const FASTENER = String.raw`(?:fasteners?|nuts?\s*(?:&|and|,|-)?\s*bolts?|bolts?\s*(?:&|and|,|-)\s*nuts?)`;
+const FASTENER_TEXT = new RegExp(String.raw`${WITH}(?:gaskets?\s*(?:&|and|,)\s*(?:SS\s+|GI\s+)?)?${FASTENER}\b`, "i");
+const GASKET_TEXT = new RegExp(String.raw`${WITH}(?:${FASTENER}\s*(?:&|and|,)\s*(?:rubber\s+)?)?gaskets?\b`, "i");
 
-/** Party text asking for flanges/fasteners/gaskets on a valve -> the "flange" (full set) Others tick. */
+/**
+ * Party text on a valve -> the Others ticks it asks for: flanges ("CF", "with companion flanges") tick
+ * "flange" = the full set; "with nut bolts & gaskets" ticks only those parts, so no companion flange is priced.
+ */
 export function detectCfSet(itemName: string | null | undefined, itemType: string | null | undefined): string[] {
   const type = String(itemType ?? "").toUpperCase();
-  if (!/VALVE/.test(type) || STANDALONE_TYPES.has(type)) return [];
-  return CF_TEXT.test(String(itemName ?? "")) ? ["flange"] : [];
+  if (!/VALVE|TPAV/.test(type) || STANDALONE_TYPES.has(type)) return [];
+  const text = String(itemName ?? "");
+  if (CF_FLANGE_TEXT.test(text)) return ["flange"];
+  return [...(GASKET_TEXT.test(text) ? ["gasket"] : []), ...(FASTENER_TEXT.test(text) ? ["nut and bolt"] : [])];
 }
 
 export type CfFlangeRow = {
@@ -59,8 +112,6 @@ export type CfFlangeRow = {
   holeDia: string | null;
   thicknessOfFlange: string | null;
   totalWeightKg: string | null;
-  boltWeight: string | null;
-  nutWeight: string | null;
 };
 
 export type CfRates = {
@@ -148,31 +199,40 @@ export function computeCfSet(
   if (!full && !wantGasket && !wantFasteners) return out;
 
   const sizeKey = firstNumberKey(item.size);
-  const pnKey = firstNumberKey(item.pnRating);
+  const pns = pnKeys(item.pnRating);
   const isClass = /class|#|lb/i.test(item.pnRating ?? "");
-  const std = isClass ? "16.5" : "1538";
-  const label = `DN${sizeKey ?? "?"} ${item.pnRating ?? "no PN"} ${flangeMoc}`;
-  if (sizeKey === null || pnKey === null) {
+  const itemText = item.itemName ?? "";
+  // IS 1538 unless the enquiry names another drilling: IS 9523 has more holes on some sizes.
+  const std = isClass ? "16.5" : /\b9523\b/.test(itemText) && !/\b1538\b/.test(itemText) ? "9523" : "1538";
+  const label = `DN${sizeKey ?? "?"} ${item.pnRating ?? "no PN"}`;
+  if (sizeKey === null || pns.length === 0) {
     out.missing.push(`Size or PN rating missing on the valve (${label})`);
     return out;
   }
 
-  const candidates = flangeRows
-    .filter((r) => firstNumberKey(r.size) === sizeKey && firstNumberKey(r.pnRatingClass) === pnKey && mocKeys(r.moc).has(flangeMoc))
-    .sort((a, b) => a.rowIndex - b.rowIndex);
-  const hasStd = candidates.some((r) => (r.standards ?? "").trim() !== "");
-  const matched = hasStd ? candidates.filter((r) => (r.standards ?? "").toLowerCase().includes(std)) : candidates;
-  // shortcut: several rows for the same size/PN/MOC/standard (e.g. FF vs RF) -> lowest rowIndex; add flangeType matching if they differ in weight.
-  const row = matched[0];
+  // The master holds the IS 1538 drilling on its CI/DI rows only, so the MOC ranks the rows
+  // (flange MOC, then the valve's own) and never rules one out: holes, PCD and thickness are the same.
+  const valveMocs = mocKeys(item.moc);
+  const mocRank = (r: CfFlangeRow) => {
+    const k = mocKeys(r.moc);
+    return k.has(flangeMoc) ? 0 : [...valveMocs].some((m) => k.has(m)) ? 1 : 2;
+  };
+  const sameSize = flangeRows.filter((r) => firstNumberKey(r.size) === sizeKey && pns.includes(firstNumberKey(r.pnRatingClass) ?? ""));
+  const hasStd = sameSize.some((r) => (r.standards ?? "").trim() !== "");
+  const pnRank = (r: CfFlangeRow) => pns.indexOf(firstNumberKey(r.pnRatingClass) ?? "");
+  // shortcut: several rows left (e.g. FF vs RF) -> lowest rowIndex; add flangeType matching if they differ in weight.
+  const row = (hasStd ? sameSize.filter((r) => (r.standards ?? "").toLowerCase().includes(std)) : sameSize)
+    .sort((a, b) => pnRank(a) - pnRank(b) || mocRank(a) - mocRank(b) || a.rowIndex - b.rowIndex)[0];
   if (!row) {
-    out.missing.push(`No flange master row for ${label}${hasStd ? ` with standard ${isClass ? "ASME B16.5" : "IS 1538"}` : ""}`);
+    out.missing.push(`No flange master row for ${label}${hasStd ? ` with standard ${isClass ? "ASME B16.5" : `IS ${std}`}` : ""}`);
     return out;
   }
   out.flangeRowIndex = row.rowIndex;
   out.standardAssumed = !hasStd;
 
+  // An air valve stands on one flange; every other flanged valve is bolted on both sides.
+  const sides = /\bTPAV\b|AIR\s*VALVE/i.test(item.itemType ?? "") ? 1 : 2;
   const holes = parseNumber(row.noOfHoleNos);
-  const itemText = item.itemName ?? "";
   const rate = (table: Record<string, number>, name: string, key: string): number | null => {
     const v = table[key];
     if (v !== undefined && v > 0) return v;
@@ -188,7 +248,8 @@ export function computeCfSet(
   };
 
   if (full) {
-    const stored = parseNumber(row.totalWeightKg);
+    // The master weight is for the row's own material; another MOC's row gives the dimensions only.
+    const stored = mocKeys(row.moc).has(flangeMoc) ? parseNumber(row.totalWeightKg) : null;
     const kg =
       stored && stored > 0
         ? stored
@@ -197,24 +258,32 @@ export function computeCfSet(
             resolveMocDensity(flangeMoc, densities),
           )?.weightKg ?? null;
     const r = rate(rates.flange, "CF_FLANGE_RATE", flangeMoc);
-    if (kg == null) out.missing.push(`Flange weight (master blank, no density/dimensions) for ${label}`);
+    if (kg == null) out.missing.push(`Flange weight (master blank, no density/dimensions) for ${label} ${flangeMoc}`);
     else if (r != null) {
       const band = machiningBand(item.size);
-      add("CF", 2, kg, flangeMoc, r, (band && rates.machining[band]) || 0);
+      add("CF", sides, kg, flangeMoc, r, (band && rates.machining[band]) || 0);
     }
   }
 
   if (wantFasteners) {
-    const boltKg = decodeBoltWeight(row.boltWeight).weightKg;
-    const nutKg = parseNumber(row.nutWeight);
-    const key = /\bSS\b|stainless/i.test(itemText) ? "SS" : /\bAS\b/.test(itemText) || /B7/i.test(itemText) ? "AS" : "GI";
+    // Weights come from the drilling itself, not from the master's stored columns, so they can never lag behind it.
+    const key = fastenerMaterial(itemText);
+    const dia = resolveNominalBoltDiameter(row.holeDia);
+    const length = computeBoltLengthMm(row.thicknessOfFlange);
+    const density = resolveMocDensity(key, densities) ?? (key === "SS" ? 7.93 : 7.85);
+    // Wafer: one stud passes both flanges, so it is priced as a double-length bolt with a nut at each end.
+    const wafer = /wafer/i.test(itemText) && /BUTTERFLY/i.test(item.itemType ?? "");
+    const boltKg = hexBoltWeightKg(dia, length == null ? null : wafer ? length * 2 : length, density);
+    const nutKg = hexNutWeightKg(dia, density);
+    const washerKg = washerWeightKg(dia, density);
     const r = rate(rates.fastener, "CF_FASTENER_RATE", key);
-    if (holes == null || boltKg == null || nutKg == null) out.missing.push(`Bolt/nut weight or hole count blank in master for ${label}`);
+    if (holes == null || boltKg == null || nutKg == null || washerKg == null) out.missing.push(`Hole count, hole dia or flange thickness blank in master for ${label}`);
     else if (r != null) {
-      // shortcut: wafer has no face-to-face length in the master, so a stud = 2 x the master bolt weight.
-      const wafer = /wafer/i.test(itemText) && /BUTTERFLY/i.test(item.itemType ?? "");
-      add("Bolts", wafer ? holes : holes * 2, wafer ? boltKg * 2 : boltKg, key, r);
-      add("Nuts", holes * 2, nutKg, key, r);
+      const bolts = wafer ? holes : holes * sides;
+      const nuts = wafer ? holes * 2 : bolts;
+      add(`Bolts M${dia}x${wafer ? length! * 2 : length}`, bolts, boltKg, key, r);
+      add("Nuts", nuts, nutKg, key, r);
+      add("Washers", holes * 2 * (wafer ? 1 : sides), washerKg, key, r);
     }
   }
 
@@ -223,7 +292,7 @@ export function computeCfSet(
     const key = /\bCAF\b/i.test(itemText) ? "CAF" : "RUBBER";
     const r = rate(rates.gasket, "CF_GASKET_RATE", key);
     if (kg == null) out.missing.push(`Gasket dimensions (ID/PCD/hole dia) blank in master for ${label}`);
-    else if (r != null) add("Gaskets", 2, kg, key, r);
+    else if (r != null) add("Gaskets", sides, kg, key, r);
   }
 
   out.total = r2(out.lines.reduce((s, l) => s + l.cost, 0));

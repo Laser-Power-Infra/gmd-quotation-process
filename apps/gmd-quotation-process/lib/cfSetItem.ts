@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { recalculateItem } from "@/lib/costCalculator";
 import { isEnquiryFrozen } from "@/lib/oneClickAccess";
 import { loadRates } from "@/lib/rateLookup";
-import { computeCfSet, gasketFields, type CfRates } from "@/lib/cfSet";
+import { computeCfSet, fastenerRates, gasketFields, type CfRates } from "@/lib/cfSet";
+import { SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
 import { buildDensityMap, parseNumber } from "@/lib/technical/formulas";
 
 /** DB side of the CF set: keeps one child "CF SET" EnquiryItem under each valve whose Others are ticked. */
@@ -13,12 +14,18 @@ const CASTING_KEYS = ["DI", "CS", "CI", "SS", "Bronze", "MS", "GI"] as const;
 const nums = (r: Record<string, string>) =>
   Object.fromEntries(Object.entries(r).flatMap(([k, v]) => { const n = parseNumber(v); return n == null ? [] : [[k, n]]; }));
 
+/** Rs/kg for nuts, bolts and washers by material. */
+export async function loadFastenerRates(): Promise<Record<string, number>> {
+  const [own, casting] = await Promise.all([loadRates("CF_FASTENER_RATE", ["GI", "CS", "SS", "AS"]), loadRates("GMD_CASTING_RATE", CASTING_KEYS)]);
+  return fastenerRates(own.rates, casting.rates);
+}
+
 export async function loadCfContext() {
   const [flanges, densityRows, flange, fastener, gasket, machining, casting] = await Promise.all([
     prisma.flange.findMany({
       select: {
         rowIndex: true, size: true, moc: true, pnRatingClass: true, standards: true, idMm: true, odMm: true, pcdMm: true,
-        noOfHoleNos: true, holeDia: true, thicknessOfFlange: true, totalWeightKg: true, boltWeight: true, nutWeight: true,
+        noOfHoleNos: true, holeDia: true, thicknessOfFlange: true, totalWeightKg: true,
       },
     }),
     prisma.density.findMany({ select: { material: true, densityGmCm3: true } }),
@@ -28,11 +35,11 @@ export async function loadCfContext() {
     loadRates("CF_MACHINING", ["<=100", "150-300", "350-600", ">600"]),
     loadRates("GMD_CASTING_RATE", CASTING_KEYS),
   ]);
-  // A blank CF flange/fastener rate falls back to the casting rate of the same key, so quoting works before the CF rates are filled.
+  // A blank CF flange rate falls back to the casting rate of the same key, so quoting works before the CF rates are filled.
   const withFallback = (own: Record<string, string>) => ({ ...nums(casting.rates), ...nums(own) });
   const rates: CfRates = {
     flange: withFallback(flange.rates),
-    fastener: withFallback(fastener.rates),
+    fastener: fastenerRates(fastener.rates, casting.rates),
     gasket: nums(gasket.rates),
     machining: nums(machining.rates),
   };
@@ -126,10 +133,23 @@ export async function refreshFlangeGaskets(): Promise<void> {
   }
 }
 
-/** Re-price every CF set (and backfill valves that have Others ticked but no child yet): call after a rate change. */
+/**
+ * Re-price every CF set (and backfill valves that have Others ticked but no child yet): call after a rate change.
+ * Offers already sent keep the price the client has, and duplicate dockets are left alone.
+ */
 export async function recomputeCfSets(): Promise<number> {
   const valves = await prisma.enquiryItem.findMany({
-    where: { parentItemId: null, others: { isEmpty: false } },
+    where: {
+      parentItemId: null,
+      others: { isEmpty: false },
+      enquiry: {
+        emailSentBy: null,
+        AND: [
+          { OR: [{ closureStatus: null }, { closureStatus: { not: SENT_CLOSURE_STATUS } }] },
+          { OR: [{ duplicate: null }, { duplicate: { not: "Yes" } }] },
+        ],
+      },
+    },
     select: { id: true },
   });
   if (valves.length === 0) return 0;
