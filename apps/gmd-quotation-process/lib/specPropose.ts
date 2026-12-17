@@ -123,14 +123,17 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
     const op = (it.operationType ?? "").toUpperCase();
     const plain = !op || op === "STANDARD" || op === "-";
     if (valve !== "AIR" && valve !== "CHECK") {
-      const how = pick("operation"), gear = pick("gearFromMm");
+      // Hand wheel with a gear row is one answer (by hand); the gearbox follows the size clause.
+      const gear = pick("gearFromMm");
+      const how = pick("operation", (v) => (v === "GEAR" || v === "MANUAL" ? "BY HAND" : v));
+      const onlyGear = hits.some((r) => r.clauses.operation?.value === "GEAR") && !hits.some((r) => r.clauses.operation?.value === "MANUAL");
       const geared = !!gear && size >= Number(gear.value);
       if (how && ["ELECTRIC", "PNEUMATIC", "HYDRAULIC"].includes(how.value)) {
         const want = how.value === "ELECTRIC" ? (geared || op === "GB" ? "ACT+GB" : "ACT") : how.value === "PNEUMATIC" ? "PNEUMATIC" : "HYDRAULIC ACT";
         // Often only some of the quantity is motorised, so this one is always marked "verify".
         if (plain || op === "GB") add("operationType", it.operationType, want, how.why, true);
       } else if (plain && geared) add("operationType", it.operationType, "GB", gear!.why);
-      else if (plain && how?.value === "GEAR" && !gear) add("operationType", it.operationType, "GB", how.why);
+      else if (plain && how?.value === "BY HAND" && onlyGear && !gear) add("operationType", it.operationType, "GB", how.why);
     }
 
     // No field for the flange drilling: say so when the item name names another standard.

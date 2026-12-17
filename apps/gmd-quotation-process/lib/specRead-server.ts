@@ -87,10 +87,12 @@ export async function readSpecification(enquiryId: string): Promise<SpecProposal
 
   const unread: string[] = [];
   const pieces: { file: string; text: string }[] = [];
+  const seen = new Set<string>();
   for (const [name, url] of files) {
     const text = await readSpecText(name, url).catch((e) => { console.warn(`[spec-read] "${name}":`, e instanceof Error ? e.message : e); return null; });
     if (!text) unread.push(name); // scanned or not downloadable
-    else for (const p of specPieces(text)) pieces.push({ file: name, text: p });
+    else if (seen.has(text)) continue; // another copy of a file already read
+    else if (seen.add(text)) for (const p of specPieces(text)) pieces.push({ file: name, text: p });
   }
   for (const p of pieces.splice(MAX_PIECES)) if (!unread.includes(p.file)) unread.push(p.file);
 

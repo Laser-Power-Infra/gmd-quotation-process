@@ -61,6 +61,13 @@ test('motorised valves are proposed for checking; sizes limit a row', () => {
   assert.deepEqual(p.changes.map((c) => [c.itemId, c.newValue, c.verify]), [['a', 'ACT+GB', true]])
 })
 
+test('hand wheel on one page and a gear row on another is not a contradiction', () => {
+  const op = (value: string) => rule({ clauses: { operation: { value, quote: value } } })
+  assert.deepEqual(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR'), op('MANUAL')]), { changes: [], notes: [], unmatched: [] })
+  assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR')]).changes[0].newValue, 'GB')
+  assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('ELECTRIC'), op('MANUAL')]).notes.length, 1)
+})
+
 test('PN and valve reading', () => {
   assert.equal(pnBar('PN 1.6'), 16)
   assert.equal(pnBar('PN 25'), 25)
