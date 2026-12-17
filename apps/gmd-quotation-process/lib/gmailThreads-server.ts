@@ -5,7 +5,8 @@ import { enquiryThreadFields, type GmailThread } from "@/lib/docketThreadLink";
 /**
  * Client mail conversations straight from Gmail (n8n "Mail service", type gmd_read_threads), saved next to the ones the
  * Match Emails Portal brings. That portal had stopped around 14 Dec 2026, and without the enquiry mail an offer cannot
- * reply to it. Rows saved here are never docket requests by themselves: only docket clients' addresses are searched.
+ * reply to it. Rows saved here are not docket requests (isGmdClient false) until the portal (Email-Dashboard repo,
+ * docketQuotationSync.js, upsert on thread_id) writes its own verdict over them.
  */
 export interface ThreadSearch { emails: string[]; days: number }
 
@@ -42,7 +43,7 @@ export async function importClientThreads(searches: ThreadSearch[]): Promise<{ r
       const { docketNo, ...fields } = enquiryThreadFields(t);
       const names = docketNo ? { docketNo, pendingDocket: false, aiIsNewDocket: false, docketStatus: "RESOLVED" } : {};
       if (!row) {
-        await prisma.docketQuotationThread.create({ data: { threadId: t.threadId, mailType: "QUOTATION", isGmdClient: false, aiIsNewDocket: false, ...fields, ...names } });
+        await prisma.docketQuotationThread.create({ data: { threadId: t.threadId, mailType: "QUOTATION", isGmdClient: false, ...fields, ...names } });
       } else if (t.msgCount > row.msgCount || fields.date.getTime() > (row.date?.getTime() ?? 0) + 60_000) {
         // File names and links stay as the portal saved them: it stores the files on Drive, this does not.
         const { attachNames, attachLinks, ...mail } = fields;
