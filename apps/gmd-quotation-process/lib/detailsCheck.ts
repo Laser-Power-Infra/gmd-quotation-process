@@ -61,4 +61,6 @@ export interface AutoFillChange {
   source?: string | null;
   /** Derived from a hint in the item name, not a lookup: the user should double-check it. */
   verify?: boolean;
+  /** Why, in the client's words: the file and the line of the specification it came from. */
+  reason?: string;
 }

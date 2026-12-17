@@ -143,6 +143,37 @@ async function bufferToText(kind: AttachmentKind, buffer: Buffer): Promise<strin
   return null;
 }
 
+/** PDF text one table row per line and pages split by a form feed, so "BODY" stays next to its material. */
+export async function pdfRows(buffer: Uint8Array): Promise<string> {
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(buffer);
+  const pages: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const { items } = await (await pdf.getPage(n)).getTextContent();
+    const cells = (items as { str?: string; transform?: number[]; height?: number }[])
+      .filter((i) => i.str?.trim() && i.transform)
+      .map((i) => ({ s: i.str!.trim(), x: i.transform![4], y: i.transform![5], h: i.height || 8 }))
+      .sort((a, b) => b.y - a.y);
+    const rows: (typeof cells)[] = [];
+    for (const c of cells) {
+      const row = rows[rows.length - 1];
+      if (row && Math.abs(row[0].y - c.y) <= Math.max(2, row[0].h * 0.4)) row.push(c);
+      else rows.push([c]);
+    }
+    pages.push(rows.map((r) => r.sort((a, b) => a.x - b.x).map((c) => c.s).join(" ")).join("\n"));
+  }
+  return pages.join("\f");
+}
+
+/** Text of one specification file, null when it has none (scan, picture). Throws when it cannot be downloaded. */
+export async function readSpecText(name: string, url: string): Promise<string | null> {
+  const kind = kindFromName(name);
+  if (kind === "image" || kind === "other") return null;
+  const buffer = await fetchBuffer(url);
+  const text = kind === "pdf" ? await pdfRows(new Uint8Array(buffer)) : await bufferToText(kind, buffer);
+  return text?.trim() ? text.slice(0, MAX_TEXT_CHARS * 2) : null;
+}
+
 /**
  * Downloads and text-extracts a thread's attachments. Never throws: each file's
  * error increments `failures`; unparseable types increment `skipped`.

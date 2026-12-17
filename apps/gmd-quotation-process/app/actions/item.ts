@@ -1269,6 +1269,19 @@ export async function previewAutoFillAction(itemIds: string[]) {
   }
 }
 
+/** Reads the docket's specification / data sheet and proposes type, MOC and operation per item. Saves nothing: same review box as Auto-Fill. */
+export async function previewSpecAction(enquiryId: string) {
+  await requireAccess();
+  const denied = await loginRequired(); if (denied) return denied;
+  try {
+    const { readSpecification } = await import("@/lib/specRead-server");
+    return { success: true as const, data: await readSpecification(enquiryId) };
+  } catch (error) {
+    console.error("Error reading specification:", error)
+    return { success: false as const, error: error instanceof Error ? error.message : "Could not read the specification." }
+  }
+}
+
 /** Auto-Fill step 2: save only the changes the user accepted. */
 export async function applyAutoFillAction(changes: AutoFillChange[]) {
   await requireAccess();
