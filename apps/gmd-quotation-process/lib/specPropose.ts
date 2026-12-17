@@ -145,7 +145,7 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
     }
 
     // No field for the flange drilling: say so when the item name names another standard.
-    const drill = pick("drilling");
+    const drill = pick("drilling", (v) => { const m = stdNo(v); return m ? `${m[1].toUpperCase()} ${m[2].trim()}` : v; }); // "IS: 9523" = "IS 9523"
     const want = drill && stdNo(drill.value), has = stdNo(/(?:drill|flang)[^,;]*/i.exec(it.itemName)?.[0] ?? "");
     if (want && has && squash(want[2]) !== squash(has[2])) notes.push({ itemId: it.id, text: `Flange drilling: the specification asks for ${drill.value}, the item name says ${has[0].trim()} (${it.itemName}).`, check: true });
   }

@@ -93,3 +93,10 @@ test('only the parts of a file that describe a valve go to the AI', () => {
   assert.equal(pieces.length, 2)
   assert.ok(pieces.every((p) => p.startsWith('Manual Sluice Valve 300 PN16')))
 })
+
+test('the same drilling standard written two ways is one answer', () => {
+  const d = (value: string) => rule({ clauses: { drilling: { value, quote: value } } })
+  const p = proposeFromSpec([item()], [d('IS: 9523'), d('IS 9523')])
+  assert.equal(p.notes.length, 1)
+  assert.match(p.notes[0].text, /asks for IS 9523, the item name says IS: 1538/)
+})
