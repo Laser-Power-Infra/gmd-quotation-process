@@ -65,7 +65,11 @@ test('hand wheel on one page and a gear row on another is not a contradiction', 
   const op = (value: string) => rule({ clauses: { operation: { value, quote: value } } })
   assert.deepEqual(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR'), op('MANUAL')]), { changes: [], notes: [], unmatched: [] })
   assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('GEAR')]).changes[0].newValue, 'GB')
-  assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], [op('ELECTRIC'), op('MANUAL')]).notes.length, 1)
+  assert.equal(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6', size: '80' })], [op('GEAR')]).changes.length, 0)
+  // Both a motorised and a hand sheet for the size: the item name decides.
+  const both = [op('ELECTRIC'), op('MANUAL')]
+  assert.deepEqual(proposeFromSpec([item({ itemName: 'Motroized Sluice Valve PN 1.6' })], both).changes.map((c) => c.newValue), ['ACT'])
+  assert.deepEqual(proposeFromSpec([item({ itemName: 'Sluice Valve PN 1.6' })], both), { changes: [], notes: [], unmatched: [] })
 })
 
 test('PN and valve reading', () => {

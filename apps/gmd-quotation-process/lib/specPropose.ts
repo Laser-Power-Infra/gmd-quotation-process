@@ -92,11 +92,14 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
     if (it.parentItemId || valve === "OTHER") continue;
     const size = Number(/\d+/.exec(it.size ?? "")?.[0] ?? NaN);
     const pns = itemPns(it);
-    const hits = rules.filter((r) => {
+    const all = rules.filter((r) => {
       if (r.valve !== valve) return false;
       const rp = r.pn.map(pnBar).filter((n): n is number => n !== null);
       return (!rp.length || !pns.length || rp.some((p) => pns.includes(p))) && (!r.sizes.length || r.sizes.includes(size));
     });
+    // Motorised and hand-operated valves of one size have sheets of their own: the item name says which one it is.
+    const powered = all.filter((r) => POWERED.includes(r.clauses.operation?.value ?? "")), byHand = all.filter((r) => !powered.includes(r));
+    const hits = !powered.length || !byHand.length ? all : POWERED_NAME.test(it.itemName) ? powered : byHand;
     if (!hits.length) { unmatched.push(it.itemName); continue; }
 
     /** The one value all matching sheets give; null (and a note) when they disagree. */
@@ -128,12 +131,12 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
       const how = pick("operation", (v) => (v === "GEAR" || v === "MANUAL" ? "BY HAND" : v));
       const onlyGear = hits.some((r) => r.clauses.operation?.value === "GEAR") && !hits.some((r) => r.clauses.operation?.value === "MANUAL");
       const geared = !!gear && size >= Number(gear.value);
-      if (how && ["ELECTRIC", "PNEUMATIC", "HYDRAULIC"].includes(how.value)) {
+      if (how && POWERED.includes(how.value)) {
         const want = how.value === "ELECTRIC" ? (geared || op === "GB" ? "ACT+GB" : "ACT") : how.value === "PNEUMATIC" ? "PNEUMATIC" : "HYDRAULIC ACT";
         // Often only some of the quantity is motorised, so this one is always marked "verify".
         if (plain || op === "GB") add("operationType", it.operationType, want, how.why, true);
       } else if (plain && geared) add("operationType", it.operationType, "GB", gear!.why);
-      else if (plain && how?.value === "BY HAND" && onlyGear && !gear) add("operationType", it.operationType, "GB", how.why);
+      else if (plain && how?.value === "BY HAND" && onlyGear && !gear && size >= GEAR_UNSTATED_MM) add("operationType", it.operationType, "GB", how.why, true);
     }
 
     // No field for the flange drilling: say so when the item name names another standard.
@@ -143,6 +146,12 @@ export function proposeFromSpec(items: SpecItem[], rules: SpecRule[]): SpecPropo
   }
   return { changes, notes: [...notes], unmatched };
 }
+
+const POWERED = ["ELECTRIC", "PNEUMATIC", "HYDRAULIC"];
+// "Motorized", "Motorised" and the common slip "Motroized".
+const POWERED_NAME = /mot[or]{2,3}i[sz]ed|motor|actuator|electric|pneumatic|hydraulic(?!\s*test)/i;
+/** A gear row with no size in it is believed only from this size, and marked to be checked. */
+const GEAR_UNSTATED_MM = 300;
 
 const LABEL: Record<SpecField, string> = { moc: "body material", seating: "seating", stem: "stem", operation: "operation", gearFromMm: "gearbox size", drilling: "flange drilling" };
 

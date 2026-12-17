@@ -28,7 +28,7 @@ const schema = z.object({
     seating: clause("Seating as stated in the seating row, not guessed from the seat ring material.", ["METAL", "RESILIENT"]),
     stem: clause("Stem / spindle type.", ["RISING", "NON-RISING"]),
     operation: clause("Mode of operation of the valve.", ["MANUAL", "GEAR", "ELECTRIC", "PNEUMATIC", "HYDRAULIC"]),
-    gearFromMm: clause("Smallest size in mm from which gear operation is compulsory, digits only. The quote must hold the size and the word gear."),
+    gearFromMm: clause("Smallest size in mm from which gear operation is compulsory, digits only. It may stand in the gear row itself (\"350 NB and above\") or in a note. The quote must run from the word gear to the size, or the other way round."),
     drilling: clause("Flange drilling standard of the end connection, e.g. \"IS 9523\"."),
   })),
 });
