@@ -251,3 +251,22 @@ test('the nightly update is due once a day from 2 am IST', async () => {
   assert.equal(isDueToday(t('2026-12-16T21:00:00Z'), t('2026-12-17T10:00:00Z')), false)
   assert.equal(isDueToday(t('2026-12-16T10:00:00Z'), t('2026-12-16T21:00:00Z')), true)
 })
+
+// ---------------------------------------------------------------- cast steel rules (Puja, 18 Dec 2026)
+test('cast steel with no quote: check valve DI x 3, butterfly from Tina ratio, above DN500 DI x 2', () => {
+  const rms = [
+    rm('RCV000100', 'CHECK VALVE DI PN16 DN100', 10000, { l2ValveType: 'CHECK VALVE', l3Dia: '100', l5Material: 'DI' }),
+    rm('RCV000101', 'CHECK VALVE CS PN25 DN100', null, { l2ValveType: 'CHECK VALVE', l3Dia: '100', l5Material: 'CS' }),
+    rm('RBF000150', 'BUTTERFLY VALVE DI PN16 DN150', 20000, { l2ValveType: 'BUTTERFLY VALVE', l3Dia: '150', l5Material: 'DI' }),
+    rm('RBF000151', 'BUTTERFLY VALVE CS PN25 DN150', null, { l2ValveType: 'BUTTERFLY VALVE', l3Dia: '150', l5Material: 'CS' }),
+    rm('RBF000600', 'BUTTERFLY VALVE DI PN16 DN600', 100000, { l2ValveType: 'BUTTERFLY VALVE', l3Dia: '600', l5Material: 'DI' }),
+    rm('RBF000601', 'BUTTERFLY VALVE CS PN16 DN600', null, { l2ValveType: 'BUTTERFLY VALVE', l3Dia: '600', l5Material: 'CS' }),
+  ]
+  const tina = (moc: string, rate: number, row: number) => q({ source: 'TINA', code: null, supplier: 'TIANJIN TANGFA', row, rate, desc: `BUTTERFLY VALVE ${moc} PN25 DN200`, attrs: attrsOf(`BUTTERFLY VALVE ${moc} PN25 DN200`) })
+  const p = plan([tina('WCB', 2000, 5), tina('DI', 1000, 6)], rms)
+  assert.equal(row(p, 'RCV000101')?.newCost, 30000)
+  assert.match(row(p, 'RCV000101')!.basis, /DI x 3/)
+  assert.equal(row(p, 'RBF000151')?.newCost, 40000)
+  assert.match(row(p, 'RBF000151')!.basis, /Tina DN200/)
+  assert.equal(row(p, 'RBF000601')?.newCost, 200000)
+})

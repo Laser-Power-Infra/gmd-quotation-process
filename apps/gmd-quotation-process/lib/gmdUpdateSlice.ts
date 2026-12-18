@@ -49,6 +49,8 @@ export interface GMDUpdateRow {
   majorHeadValveType?: string | null;
   /** Drawing link(s), comma-joined; synced from the RM drawing map sheet, read-only here. */
   drawingUrl?: string | null;
+  /** Read-only: where the cost on file came from (latest rate history entry). */
+  costRemark?: string | null;
   /**
    * Hidden flag: the row's blank NEW ITEM STATUS was merged into an existing
    * New Item (same ITEM NAME (proposed)-AUTO), so it must stay in Filtered

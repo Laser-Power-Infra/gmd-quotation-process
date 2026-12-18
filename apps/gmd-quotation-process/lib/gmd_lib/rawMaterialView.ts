@@ -52,6 +52,7 @@ export function itemToRow(item: GMDUpdateRow): unknown[] {
         item.cost,
       ),
       item.drawingUrl ?? null,
+      item.costRemark ?? null,
     ];
     rowCache.set(item, row);
   }
@@ -61,13 +62,24 @@ export function itemToRow(item: GMDUpdateRow): unknown[] {
 /** RawMaterial.drawingUrl, owned by the RM drawing map sheet (rm:drawings sync); never edited on the page. */
 export const DRAWING_HEADER = "Drawing";
 
+/** Where the cost on file came from: the latest supplier-rate history entry (product cost rules, quotes, hand entry). */
+export const REMARKS_HEADER = "Remarks";
+
 /** Headers appended after the C-batch column, in row order. All read-only. */
 export const DERIVED_TAIL_HEADERS = [
   MAJOR_HEAD_ITEM_TYPE_HEADER,
   MAJOR_HEAD_VALVE_TYPE_HEADER,
   COST_BASIS_HEADER,
   DRAWING_HEADER,
+  REMARKS_HEADER,
 ];
+
+/** The remark shown for one rate-history entry. */
+export function costRemarkOf(h: { supplier: string | null; offerNo?: string | null; createdAt: Date }): string {
+  const text = (h.supplier ?? "").replace(/^Product cost update:\s*/i, "").trim();
+  const when = h.createdAt.toISOString().slice(0, 10);
+  return [text || "cost entered by hand", h.offerNo ? `offer ${h.offerNo}` : "", when].filter(Boolean).join(" · ");
+}
 
 // ---------------------------------------------------------------------------
 // Casting cost

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { CANONICAL_COLUMNS } from "@/lib/gmd_lib/sheet-columns";
 import { dbItemToRow } from "@/lib/gmd_lib/mapSheetRow";
 import { C_BATCH_HEADER } from "@/lib/gmd_lib/verify-bom-columns";
-import { DERIVED_TAIL_HEADERS, getCastingKey } from "@/lib/gmd_lib/rawMaterialView";
+import { DERIVED_TAIL_HEADERS, costRemarkOf, getCastingKey } from "@/lib/gmd_lib/rawMaterialView";
 import { MAJOR_HEAD_L2_TYPE, MAJOR_HEAD_L8_TYPE, costBasisOf, headOf, parseHeadMap } from "@/lib/gmd_lib/majorHead";
 
 export async function GET() {
@@ -110,6 +110,13 @@ export async function GET() {
             items[0].syncedAt,
           )
         : null;
+    // Latest rate-history entry per code: the Remarks column (where the cost came from).
+    const history = await prisma.supplierRateHistory.findMany({
+      orderBy: { createdAt: "desc" },
+      distinct: ["erpItemCode"],
+      select: { erpItemCode: true, supplier: true, offerNo: true, createdAt: true },
+    });
+    const remarkByCode = new Map(history.map((h) => [h.erpItemCode.trim(), costRemarkOf(h)]));
     const headers = [...CANONICAL_COLUMNS.slice(0, 2), "ITEM NAME (derived)", ...CANONICAL_COLUMNS.slice(2), "BOM ID", "Vendor Reference", "Attachment", C_BATCH_HEADER, ...DERIVED_TAIL_HEADERS];
     const rows = items.map((i) => {
       const cost = i.cost != null ? Number(i.cost) : null;
@@ -127,6 +134,7 @@ export async function GET() {
         headOf(l2Map, i.l2ValveType),
         costBasisOf(getCastingKey(i.l8ItemCategory ?? "", i.l5Material ?? "") !== null, i.pcsWgt, cost),
         i.drawingUrl,
+        remarkByCode.get((i.erpItemCode ?? "").trim()) ?? null,
       ];
     });
     const ids = items.map((item) => item.id);

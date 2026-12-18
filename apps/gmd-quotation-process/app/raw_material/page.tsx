@@ -23,6 +23,7 @@ import {
 import {
   CASTING_KEYS,
   DRAWING_HEADER,
+  REMARKS_HEADER,
   applyCastingCost,
   computeCardStats,
   computeDuplicateDerivedIds,
@@ -185,8 +186,10 @@ function rowToGMDUpdateItem(
   costMerged = false,
   headIdx: { item: number; valve: number } = { item: -1, valve: -1 },
   drawingIdx = -1,
+  remarkIdx = -1,
 ): GMDUpdateRow {
   return {
+    costRemark: remarkIdx >= 0 ? String(row[remarkIdx] ?? "") : null,
     majorHeadItemType: headIdx.item >= 0 ? String(row[headIdx.item] ?? "") : null,
     majorHeadValveType: headIdx.valve >= 0 ? String(row[headIdx.valve] ?? "") : null,
     drawingUrl: drawingIdx >= 0 ? String(row[drawingIdx] ?? "") : null,
@@ -557,6 +560,7 @@ export default function Home() {
       };
       const costMergedIdSet = new Set(data.costMergedIds ?? []);
       const drawingIdx = (data.headers ?? []).indexOf(DRAWING_HEADER);
+      const remarkIdx = (data.headers ?? []).indexOf(REMARKS_HEADER);
       const items = validIndices.map((i) =>
         rowToGMDUpdateItem(
           data.ids[i],
@@ -565,6 +569,7 @@ export default function Home() {
           costMergedIdSet.has(data.ids[i]),
           headIdx,
           drawingIdx,
+          remarkIdx,
         ),
       );
       dispatch(hydrateGMDUpdate(items));

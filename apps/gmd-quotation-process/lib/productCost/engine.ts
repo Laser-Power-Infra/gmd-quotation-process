@@ -22,6 +22,33 @@ import { type Attrs, isComponentRow, matchable, rmAttrs, sameItem, sizeGroupKey,
 import { bandAmount, flag, list, num, type Settings } from "./settings";
 import type { ReviewPrice } from "./review";
 
+/** CS / DI cost ratio of Tina's butterfly rates by size (same PN when both quote one); nearest size when a size has none. */
+export function csDiRatio(quotes: RawQuote[], s: Settings): (dn: number) => { ratio: number; dn: number; cs: number; di: number } | null {
+  const tina = quotes.filter((q) => (q.source === "TINA" || /tangfa/i.test(q.supplier)) && q.attrs?.type === "BFV" && q.attrs.dn && !q.attrs.actuated);
+  const price = (q: RawQuote) => { const p = priceQuote(q, s); return "error" in p ? null : p.inr; };
+  const bySize = new Map<number, { ratio: number; dn: number; cs: number; di: number }>();
+  for (const dn of new Set(tina.map((q) => q.attrs!.dn!))) {
+    const at = tina.filter((q) => q.attrs!.dn === dn);
+    const cs = at.filter((q) => q.attrs!.moc === "CS").map((q) => ({ q, v: price(q) })).filter((x) => x.v != null);
+    const di = at.filter((q) => q.attrs!.moc === "DI").map((q) => ({ q, v: price(q) })).filter((x) => x.v != null);
+    if (!cs.length || !di.length) continue;
+    let best: { ratio: number; dn: number; cs: number; di: number } | null = null;
+    for (const c of cs) {
+      const same = di.filter((d) => d.q.attrs!.pn && d.q.attrs!.pn === c.q.attrs!.pn);
+      const pool = same.length ? same : di;
+      const d = pool.reduce((a, b) => (b.v! > a.v! ? b : a));
+      const ratio = c.v! / d.v!;
+      if (!best || ratio > best.ratio) best = { ratio, dn, cs: c.v!, di: d.v! };
+    }
+    if (best && best.ratio >= 1) bySize.set(dn, best);
+  }
+  return (dn) => {
+    if (bySize.has(dn)) return bySize.get(dn)!;
+    const near = [...bySize.keys()].sort((x, y) => Math.abs(x - dn) - Math.abs(y - dn))[0];
+    return near == null ? null : bySize.get(near)!;
+  };
+}
+
 // Real codes: RGS010008, CW1010158, RO1010020 – a letter, two letters / digits, then six digits.
 export const VALID_RM_CODE = /^[A-Z][A-Z0-9]{2}[0-9]{6}$/;
 
@@ -164,6 +191,34 @@ export function planProductCost(input: { quotes: RawQuote[]; rms: RmIn[]; usage:
       cost, usd: null, basis: `TPAV (CS) = DI air valve ${air.code} ${inr(costOf(air.code))} × ${tpavFactor} + CS sluice ${sv.code} ${inr(costOf(sv.code))}`,
       flags: prev && Number.isFinite(prev.cost) ? [`direct quote ${inr(prev.cost)} ignored – TPAV (CS) rule applies`] : [],
     });
+  }
+
+  // 3b. Cast steel with no quote (Puja, 18 Dec 2026). Sluice: New Global / Debu-da quotes only (direct quotes above).
+  //     Butterfly: above DN500 = DI x 2; up to DN500 = DI x (CS / DI ratio of Tina's rates, nearest size). Others = DI x 3.
+  //     TPAV whose CS rule above found no parts also falls back to DI x 3. Remarks carry the working.
+  const tinaRatio = csDiRatio(quotes, s);
+  for (const r of whole) {
+    const a = attrs.get(r.code)!;
+    if (a.moc !== "CS" || a.actuated || !a.dn || !a.type) continue;
+    if (a.type === "SLUICE VALVE") continue;
+    const cur = next.get(r.code);
+    if (cur && Number.isFinite(cur.cost)) continue;
+    if (!cur && byCode.get(r.code)!.cost != null) continue;
+    const di = find((b) => b.type === a.type && b.moc === "DI" && b.dn === a.dn && !b.actuated && (!a.seat || !b.seat || a.seat === b.seat))
+      .filter((x) => costOf(x.code) != null)
+      .sort((x, y) => costOf(y.code)! - costOf(x.code)!)[0] ?? null;
+    if (!di) continue;
+    const diCost = costOf(di.code)!;
+    let factor = 3, why = "CS = DI x 3";
+    if (a.type === "BFV") {
+      if (a.dn > 500) { factor = 2; why = "CS butterfly above DN500 = DI x 2"; }
+      else {
+        const t = tinaRatio(a.dn);
+        if (!t) continue;
+        factor = t.ratio; why = `CS butterfly = DI x ${t.ratio.toFixed(2)} (Tina DN${t.dn}: CS ${inr(t.cs)} / DI ${inr(t.di)})`;
+      }
+    }
+    next.set(r.code, { cost: r2(diCost * factor), usd: null, basis: `${why}; DI ${di.code} ${inr(diCost)}`, flags: [] });
   }
 
   // 4. Actuated = bare valve (same item, not actuated) + actuator + Viral gearbox + adaptor / assembly estimate.

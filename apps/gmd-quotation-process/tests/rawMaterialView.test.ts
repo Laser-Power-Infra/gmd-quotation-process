@@ -23,16 +23,17 @@ const item = (o: Partial<GMDUpdateRow>): GMDUpdateRow =>
 const RATES = { DI: "100", CS: "", CI: "", SS: "", Bronze: "", MS: "", GI: "" };
 
 test("itemToRow is cached per item identity and inserts derived name + cBatch", () => {
-  const a = item({ id: "a", erpItemCode: "E1", itemNameDerived: "NAME", cBatch: "C", drawingUrl: "https://d/1" });
+  const a = item({ id: "a", erpItemCode: "E1", itemNameDerived: "NAME", cBatch: "C", drawingUrl: "https://d/1", costRemark: "CS = DI x 3" });
   const row = itemToRow(a);
   assert.equal(itemToRow(a), row);
   assert.equal(row[2], "NAME");
-  // Tail: cBatch, then the derived Major Heads, cost basis and the drawing link.
-  assert.equal(row[row.length - 5], "C");
+  // Tail: cBatch, then the derived Major Heads, cost basis, the drawing link and the cost remark.
+  assert.equal(row[row.length - 6], "C");
+  assert.equal(row[row.length - 5], "UNCLASSIFIED");
   assert.equal(row[row.length - 4], "UNCLASSIFIED");
-  assert.equal(row[row.length - 3], "UNCLASSIFIED");
-  assert.equal(row[row.length - 2], "Missing");
-  assert.equal(row[row.length - 1], "https://d/1");
+  assert.equal(row[row.length - 3], "Missing");
+  assert.equal(row[row.length - 2], "https://d/1");
+  assert.equal(row[row.length - 1], "CS = DI x 3");
   assert.equal(row.length - DERIVED_TAIL_HEADERS.length - 1, row.indexOf("C"));
   assert.notEqual(itemToRow({ ...a }), row);
 });
