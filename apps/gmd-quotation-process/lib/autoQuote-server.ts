@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { MAX_PER_RUN, planAutoQuote, saysDoNotQuote, tooLowVsContract, type AutoPlan } from "@/lib/autoQuote";
+import { planAutoQuote, saysDoNotQuote, tooLowVsContract, type AutoPlan } from "@/lib/autoQuote";
 import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatus";
 import { basisHolds, lastBasisRun } from "@/lib/itemBasis-server";
 import { missingValidationTerms } from "@/lib/commercialTerms";
@@ -114,7 +114,6 @@ export async function runAutoQuotes(now = new Date()): Promise<{ live: boolean; 
     for (const row of await loadAutoQuotePlan(from, now)) {
       if (row.action === "HOLD") out.held.push(row.docketNumber);
       if (row.action !== "SEND") continue;
-      if (out.sent.length >= MAX_PER_RUN) break; // the rest in the next run
       // Data sheet, standard, past supply: read and decided before anything goes. A docket it changed is planned again next hour.
       const had = await lastBasisRun(row.enquiryId);
       let holds: string[];

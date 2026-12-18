@@ -68,7 +68,7 @@ export default function Page() {
           Sent from {view.sender}, Monday to Saturday, 9 am to 7 pm.
           {!view.queueReady && <span className="text-destructive"> This server has no WhatsApp connection (RABBITMQ_URL and WHATSAPP_QUEUE are not set).</span>}
         </p>
-        {toggle("wa:quoteLive", "Auto quotation", "Validates and mails the first quotation by itself within 24 hours. Items without a cost are left out and named in the mail. Covers dockets created after this is switched on, and pending ones from the day below once every item has a cost. A docket whose mail says not to quote is held. At most 10 mails an hour.")}
+        {toggle("wa:quoteLive", "Auto quotation", "Validates and mails the first quotation by itself within 24 hours. Items without a cost are left out and named in the mail. Covers dockets created after this is switched on, and pending ones from the day below with whatever items have a cost. A docket whose mail says not to quote is held. No limit on mails per hour.")}
         <section className="flex flex-wrap items-end gap-3 rounded-md border p-4">
           <div><Label htmlFor="quote-from">Include pending dockets from</Label><Input id="quote-from" type="date" value={quoteFrom} onChange={(e) => setQuoteFrom(e.target.value)} className="mt-1 w-44" /></div>
           <Button variant="outline" disabled={busy} onClick={async () => { await save("wa:quoteFrom", quoteFrom); setAuto(null); void loadAutoQuoteAction().then((r) => (r.success ? setAuto(r.data) : setAutoError(r.error))); }}>Save</Button>

@@ -14,7 +14,6 @@ export interface AutoPlan { action: "SEND" | "WAIT" | "HOLD"; reasons: string[];
 const HOUR = 3_600_000;
 export const LIMIT_HOURS = 24;
 /** Most mails in one hourly run, so a wrong rule is seen before everything has gone. */
-export const MAX_PER_RUN = 10;
 /** "Not to be quoted", "do not quote", "don't send quotation" in the enquiry mail: somebody here decided against it. */
 export const saysDoNotQuote = (text: string | null | undefined): boolean =>
   /\b(?:not\s+to\s+be\s+quoted|(?:do\s+not|don['’]?t|need\s+not|no\s+need\s+to)\s+(?:quote|send\s+(?:the\s+|any\s+)?(?:quote|quotation|offer)))\b/i.test(text ?? "");
