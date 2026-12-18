@@ -147,6 +147,7 @@ const EDITABLE_COLUMN_CANDIDATES = [
   "Inspection",
   "OFFER PENDING/DONE",
   "Remarks",
+  "STATUS",
   "PN RATING",
   "LC/RTGS REF NO",
   "LC DATE/RTGS DATE",
@@ -163,6 +164,8 @@ const FIXED_DROPDOWN_OPTIONS: Record<string, string[]> = {
   "MC Received/Pending": ["Received", "Pending"],
   Inspection: ["DONE", "PENDING"],
   "OFFER PENDING/DONE": ["DONE", "PENDING"],
+  // CLOSED takes the line out of live work: stock allocation, inspection calls, top-ups. Blank = live.
+  STATUS: ["CLOSED"],
   "PAYMENT TERMS": [
     "CREDIT 45",
     "CREDIT 30",
@@ -227,7 +230,6 @@ const HIDDEN_COLUMNS = [
   "OFFER NUMBER",
   "INSPECTION NUMBER",
   "DI DATE",
-  "STATUS",
   ALLOC_NOTES_HEADER, // shown inside the ALLOC STATUS cell instead
 ];
 

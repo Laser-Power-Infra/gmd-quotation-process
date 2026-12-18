@@ -53,6 +53,7 @@ export const CONTRACT_REVIEW_EDITABLE_FIELDS = new Set([
   "inspection",
   "offerPendingDone",
   "remarks",
+  "status",
   "pnRating",
   "lcRtgsRefNo",
   "lcDateRtgsDate",
