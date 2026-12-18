@@ -20,6 +20,17 @@ export interface SendDocketOptions {
   leftOut?: string[];
 }
 
+type NamedItem = { id: string; itemName: string; size?: string | null; itemType?: string | null };
+
+/** Unpriced lines to name in the mail; companion-flange sets are part of their valve and not named. */
+export function unpricedNames(all: NamedItem[], priced: { id: string }[]): string[] {
+  const ok = new Set(priced.map((i) => i.id));
+  const names = all
+    .filter((i) => !ok.has(i.id) && !/^CF\s*SET/i.test(i.itemType ?? "") && !/^CF set for/i.test(i.itemName))
+    .map((i) => [i.itemName, i.size && !i.itemName.includes(i.size) ? i.size : ""].filter(Boolean).join(" ").trim());
+  return [...new Set(names)];
+}
+
 /** The one send path of a docket's offer mail: the Send button (sendDocketEmailAction) and the auto quotation job. Callers check access. */
 export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions) {
     const { userId, allowNoThread = false, revised = false, reverseAuction = false } = opts;
@@ -33,6 +44,19 @@ export async function sendDocketEmail(enquiryId: string, opts: SendDocketOptions
     }
     if (enquiry.emailSentBy) {
       return { success: false, error: "This docket email has already been sent." };
+    }
+    // Send button: offers are never held for a missing cost (Puja, 18 Dec 2026). Only priced lines go;
+    // the rest are named in the mail as following separately.
+    if (!opts.itemIds) {
+      const priced = enquiry.items.filter((i) => (parseFloat(String(i.quotedRate ?? "").replace(/[^0-9.-]/g, "")) || 0) > 0);
+      if (priced.length === 0) return { success: false, error: "No item has a quoted rate yet." };
+      if (priced.length < enquiry.items.length) {
+        opts = {
+          ...opts,
+          itemIds: priced.map((i) => i.id),
+          leftOut: opts.leftOut ?? unpricedNames(enquiry.items, priced),
+        };
+      }
     }
     const to = (enquiry.senderEmail || "").trim();
     if (!to || isBlockedPartyEmail(to)) {
