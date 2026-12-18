@@ -247,3 +247,19 @@ test('resolvePartyForThread matches a known party named in the mail text before 
     { partyName: 'Unknown', source: 'unknown' },
   )
 })
+
+test("own group companies are never the client of an auto docket", () => {
+  for (const n of ["Laser Power & Infra Limited", "Laser Power   Infra Limited", "G.M. Dalui & Sons Pvt. Ltd.", "GM Dalui & Sons", "UIC Udyog", "Ceebuild Company Private Limited"]) {
+    assert.equal(isRealPartyName(n), false, n)
+  }
+  assert.equal(isRealPartyName("ACME PROJECTS LIMITED"), true)
+  assert.equal(isRealPartyName("Sample Enterprises"), true)
+})
+
+test("a forwarded mail's own-company party falls through to the real client", () => {
+  const r = resolvePartyForThread(
+    { partyName: "Laser Power & Infra Limited", subCategory: null, sender: "Staff <staff@laserpowerinfra.com>", toDetails: "buyer@example.com", ccDetails: null },
+    new Map(), () => "EXAMPLE BUILDERS",
+  )
+  assert.equal(r.partyName, "EXAMPLE BUILDERS")
+})

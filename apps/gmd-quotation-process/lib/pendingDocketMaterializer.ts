@@ -40,9 +40,21 @@ export interface ThreadPartyFields {
   ccDetails: unknown;
 }
 
+/**
+ * Our own group companies. A mail forwarded by our staff often carries our own
+ * company as its "party", so these are never taken as the client of an
+ * automatically made docket. A hand-made docket can still name them.
+ */
+const OWN_GROUP_COMPANY = /\b(laser\s*power|g\.?\s*m\.?\s*dalui|gmd\s*(?:&|and)?\s*sons|uic\s*(?:udyog|wires)|ceebuild|dailmer)\b/i;
+
+export function isOwnGroupCompany(name: string | null | undefined): boolean {
+  return OWN_GROUP_COMPANY.test(String(name ?? ""));
+}
+
 export function isRealPartyName(subCategory: string | null | undefined): boolean {
   const value = String(subCategory ?? "").trim();
   if (!value) return false;
+  if (isOwnGroupCompany(value)) return false;
   return !PARTY_SENTINELS.has(value.toUpperCase());
 }
 
@@ -95,7 +107,7 @@ export function buildEmailPartyMap(input: {
 
   for (const enq of input.enquiries) {
     const party = String(enq.partyName ?? "").trim();
-    if (!party) continue;
+    if (!isRealPartyName(party)) continue;
     const emails = [
       ...extractEmailsFromValue(enq.emailAddress),
       ...extractEmailsFromValue(enq.senderEmail),

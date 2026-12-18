@@ -36,6 +36,7 @@ import { termsForParty } from "@/lib/commercialTerms";
 import {
   buildEmailPartyMap,
   resolvePartyForThread,
+  isRealPartyName,
   splitThreadEmails,
   partyKey,
   type PartyNameSource,
@@ -255,7 +256,7 @@ export async function runPendingDocketCreation(
 
   // Existing docket parties, tried against the mail text only when nothing else names the party.
   const matchKnownParty = buildPartyMatcher(
-    enquiries.map((e) => e.partyName ?? "").filter((n) => n.trim() && n.trim().toLowerCase() !== "unknown"),
+    enquiries.map((e) => e.partyName ?? "").filter((n) => n.trim() && n.trim().toLowerCase() !== "unknown" && isRealPartyName(n)),
   );
 
   const plan = pending.map((thread, index) => {
