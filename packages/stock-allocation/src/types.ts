@@ -36,6 +36,8 @@ export interface OfferLine {
   line: ContractLine; offerableQty: number; offerValue: number;      // rate × qty, excl. GST
   rmCodes: { erpCode: string; location: string | null; qty: number; spare: boolean }[];
   basis: Basis; flags: string[]; offerSent: boolean; remarks: string | null;
+  /** Rising sluice valves held for this non-rising line, to be converted before the call (rows and qty). */
+  convertFrom?: { erpCode: string; location: string | null; qty: number }[];
 }
 export interface LedgerView { erpCode: string; location: string | null; description: string; availableQty: number;
   allocatedTo: { contractNo: string; itemCode: string; qty: number; stage: Stage }[]; allocatedQty: number; freeBalance: number; }

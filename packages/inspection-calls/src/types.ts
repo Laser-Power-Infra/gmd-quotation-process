@@ -4,7 +4,7 @@ import type { TabKey } from "./columns";
 export type ActionResult<T> = { success: true; data: T } | { success: false; error: string };
 
 /** People who get messages. Puja only receives escalations (and the test message). */
-export const PEOPLE = ["Tridip", "Washim", "Amaresh", "Puja"] as const;
+export const PEOPLE = ["Tridip", "Washim", "Amaresh", "Sagar", "Puja"] as const;
 export type Person = (typeof PEOPLE)[number];
 
 /** A row of any tab: dates yyyy-mm-dd text, `id` unique within the tab. */
@@ -22,6 +22,7 @@ export const SETTING_DEFAULTS = {
   "phone:Tridip": "",
   "phone:Washim": "",
   "phone:Amaresh": "",
+  "phone:Sagar": "",
   "phone:Puja": "",
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
@@ -35,6 +36,7 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   "phone:Tridip": "Tridip WhatsApp number",
   "phone:Washim": "Washim WhatsApp number",
   "phone:Amaresh": "Amaresh WhatsApp number",
+  "phone:Sagar": "Sagar WhatsApp number (rising to non-rising conversion cards)",
   "phone:Puja": "Puja WhatsApp number",
 };
 

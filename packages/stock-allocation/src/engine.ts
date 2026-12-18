@@ -9,6 +9,8 @@ export { parseLine, parseStock };
 const ACT_FLAG = "actuator held from stock";
 const CS_FLAG = "CS offered against DI";
 const WIRING_FLAG = "allocated - wiring change required";
+/** Free rising sluice valves held for a non-rising line: stem, wedge nut and top work change them over. */
+export const CONVERT_FLAG = "convert rising to non-rising";
 const SLV = "SLUICE VALVE";
 const bad = (s: string | null | undefined) => { const t = (s ?? "").trim(); return !t || t === "#N/A"; };
 const code = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
@@ -26,8 +28,11 @@ function priorityTier(l: ContractLine): number {
 /** Blue Star is left out for now (18 Nov). */
 const blueStar = (l: ContractLine) => /BLUE\s*STAR/i.test(l.party);
 
-/** null = no match; else a sort rank (lower first) and flags. `anyDrill` skips the drilling check (machining suggestions). */
-function match(need: string, l: ParsedLine, s: ParsedStock, anyDrill = false): { rank: number; flags: string[] } | null {
+/**
+ * null = no match; else a sort rank (lower first) and flags. `anyDrill` skips the drilling check (machining suggestions).
+ * `convert`: only a rising sluice valve against a non-rising line (the conversion pass); everything else must match.
+ */
+function match(need: string, l: ParsedLine, s: ParsedStock, anyDrill = false, convert = false): { rank: number; flags: string[] } | null {
   if (need === ACTUATOR) {
     if (s.act === null || l.act === null) return null;
     if (s.act === l.act) return { rank: 0, flags: [] };
@@ -42,7 +47,7 @@ function match(need: string, l: ParsedLine, s: ParsedStock, anyDrill = false): {
     if (!(need === SLV && l.mat === "DI" && s.mat === "CS")) return null;
     flags.push(CS_FLAG); rank += 10;
   }
-  if (need === SLV && s.rising !== l.rising) return null;
+  if (convert ? !(need === SLV && s.rising && !l.rising) : need === SLV && s.rising !== l.rising) return null;
   if (l.pn && s.pn) {
     if (l.pn.cls || s.pn.cls) { if (l.pn.cls !== s.pn.cls || l.pn.n !== s.pn.n) return null; }
     else if (l.pn.n <= 16) {
@@ -263,6 +268,24 @@ export function allocateStock(input: { stock: StockItem[]; lines: ContractLine[]
   }
   const rm = (l: ContractLine) => rmOf.get(l.id) ?? 0;
 
+  // Conversion: free rising sluice valves (same size, material, drilling and PN rules) go to non-rising sluice-valve
+  // lines still short after finished stock and the RM route, in priority order. Held as complete valves, read as
+  // Assemble with CONVERT_FLAG; the factory gets a conversion card. Never the other way round.
+  for (const l of order) {
+    const p = pl.get(l.id)!;
+    if (blueStar(l) || p.actuated || p.rising || p.needs.length !== 1 || p.needs[0] !== SLV) continue;
+    let short = q(l).bto - fgOf(l) - rm(l);
+    if (short <= 0) continue;
+    for (const s of pool(SLV, p)) {
+      if (short <= 0) break;
+      const m = match(SLV, p, ps.get(s.id)!, false, true);
+      const n = m ? Math.min(short, free.get(s.id)!) : 0;
+      if (n <= 0) continue;
+      add(l, s, n, { flags: [...m!.flags, CONVERT_FLAG], basis: "Assemble", stage: "Booked" });
+      short -= n;
+    }
+  }
+
   // Incoming (China shipments): after physical stock, earliest ETA first, only what is still short; never physical.
   const ships = (input.incoming ?? [])
     .map((r) => ({ ...r, left: r.qty, t: parseGmdDate(r.eta)?.getTime() ?? Infinity }))
@@ -306,11 +329,13 @@ export function allocateStock(input: { stock: StockItem[]; lines: ContractLine[]
       const r = rmCodes.get(k) ?? { erpCode: a.erpCode, location: a.location, qty: 0, spare: a.spare };
       r.qty += a.qty; rmCodes.set(k, r);
     }
-    const basis: Basis = pl.get(l.id)!.actuated ? "Actuator to map" : my.some((a) => a.spare) ? "Assemble" : "Finished";
+    const basis: Basis = pl.get(l.id)!.actuated ? "Actuator to map" : my.some((a) => a.spare || a.basis === "Assemble") ? "Assemble" : "Finished";
+    const conv = my.filter((a) => a.flags.includes(CONVERT_FLAG));
     offerNow.push({
       line: l, offerableQty: qty, offerValue: qty * l.rate, rmCodes: [...rmCodes.values()], basis,
       flags: [...new Set(my.flatMap((a) => a.flags))], offerSent: locked.length > 0,
       remarks: locked.find((e) => e.remarks)?.remarks ?? null,
+      ...(conv.length ? { convertFrom: conv.map((a) => ({ erpCode: a.erpCode, location: a.location, qty: a.qty })) } : {}),
     });
   }
 

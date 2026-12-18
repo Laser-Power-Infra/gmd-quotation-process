@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@gmd/db-tender";
 import { stockPrisma } from "@gmd/db-stock";
 import { computeStockAllocation } from "@gmd/stock-allocation/server";
+import { CONVERT_FLAG } from "@gmd/stock-allocation/engine";
 import type { InputsLoader } from "@gmd/stock-allocation/types";
 import { parseGmdDate } from "@gmd/ui/lib/dateParse";
 import { buildMessage, niceDate, type MessageItem } from "../message";
@@ -44,6 +45,7 @@ function statusLabel(t: Trigger, action: Action, today: string): string {
   if (t.type === "PREPARE") return "Prepare call";
   if (t.type === "GRN") return "Raise call now";
   if (t.type === "ASSEMBLY") return "Assembly needed";
+  if (t.type === "CONVERT") return t.openedOn < today ? "Conversion pending" : "Convert now";
   return t.openedOn < today ? "Overdue" : "Due today";
 }
 
@@ -98,11 +100,19 @@ export async function runInspectionCalls(loadInputs?: InputsLoader, now = new Da
     const lv = byKey.get(lineKey(l.contractNo, l.itemCode));
     if (!lv || lv.offerDone || ol.offerSent || l.mcPending || grnLines.has(lineKey(l.contractNo, l.itemCode))) continue;
     const balance = balanceById.get(l.id) ?? l.balanceQty, lotSize = lotSizeOf(l.contractNo);
-    const washim = existing.get(keyOf({ type: "ASSEMBLY", person: "Washim", contractNo: l.contractNo, itemCode: l.itemCode, keyLot: "" }));
-    const step = offerStep({ offerable: ol.offerableQty, balance, lotSize, needsWashim: ol.basis !== "Finished", washimReady: washim?.closedReason === "ready" });
-    if (step === "none") continue;
     const where = `@${ol.rmCodes[0]?.location ?? "KGP"}`;
     const base = { contractNo: l.contractNo, itemCode: l.itemCode, keyLot: "", qty: ol.offerableQty, openedOn: today };
+    // Rising valves held for this non-rising line: conversion card to Sagar (whatever the lot size); his "ready" stands in for Washim's
+    const conv = ol.flags.includes(CONVERT_FLAG) ? ol.convertFrom ?? [] : [];
+    if (conv.length) {
+      const n = conv.reduce((a, c) => a + c.qty, 0);
+      const from = conv.map((c) => `${c.erpCode} x ${c.qty}${c.location ? ` @${c.location}` : ""}`).join(", ");
+      await ensure({ ...base, qty: n, type: "CONVERT", person: "Sagar", lot: "", basis: `Convert rising to non-rising: ${from}` });
+    }
+    const helper = conv.length ? "Sagar" : "Washim";
+    const ready = existing.get(keyOf({ type: conv.length ? "CONVERT" : "ASSEMBLY", person: helper, contractNo: l.contractNo, itemCode: l.itemCode, keyLot: "" }));
+    const step = offerStep({ offerable: ol.offerableQty, balance, lotSize, needsWashim: ol.basis !== "Finished", washimReady: ready?.closedReason === "ready" });
+    if (step === "none" || (step === "washim" && conv.length)) continue;
     if (step === "washim") await ensure({ ...base, type: "ASSEMBLY", person: "Washim", lot: "", basis: `${ol.basis === "Assemble" ? "Assemble from" : "Fit actuator on"} physical stock ${where}` });
     else await ensure({ ...base, type: "STOCK", person: "Tridip", lot: `1 of ${Math.max(1, Math.ceil(balance / lotSize))}`, basis: `Physical stock ${where}` });
   }
@@ -155,7 +165,7 @@ export async function runInspectionCalls(loadInputs?: InputsLoader, now = new Da
   }
   for (const [to, rows] of due) {
     const items = rows.map(({ t, action }) => itemOf(t, byKey, byContract, statusLabel(t, action, today)));
-    const text = buildMessage(items, link());
+    const text = buildMessage(items, link(), false, to === "Sagar" ? "GMD – Conversion card: rising to non-rising" : undefined);
     const phone = cfg[`phone:${to}`] || null;
     out.messages++;
     let status = "DRY_RUN", error: string | null = null;

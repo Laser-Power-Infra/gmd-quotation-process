@@ -26,10 +26,10 @@ export function windowText(start: string | null, end: string | null): string {
   return "now";
 }
 
-export function buildMessage(items: MessageItem[], link: string, test = false): string {
+export function buildMessage(items: MessageItem[], link: string, test = false, title = "GMD – Inspection call due"): string {
   const byContract = new Map<string, MessageItem[]>();
   for (const it of items) byContract.set(it.contractNo, [...(byContract.get(it.contractNo) ?? []), it]);
-  const out = [`${test ? "[TEST] " : ""}GMD – Inspection call due`];
+  const out = [`${test ? "[TEST] " : ""}${title}`];
   for (const [contractNo, rows] of byContract) {
     const f = rows[0];
     const po = f.poNo ? ` | PO ${f.poNo}${f.project ? ` (${f.project})` : ""}` : "";

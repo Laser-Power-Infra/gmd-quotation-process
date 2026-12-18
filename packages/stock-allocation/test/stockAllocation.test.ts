@@ -90,8 +90,17 @@ test('same material is preferred over CS-for-DI', () => {
 test('rising must match for sluice valves; STD counts as non-rising', () => {
   const rising = line({ item: 'SLV RISING-9523', itemName: 'SLUICE VALVE RISING', balanceQty: 1 })
   assert.equal(run([stock({ std: 'STD' })], [rising]).offerNow.length, 0)
-  assert.equal(run([stock({ std: 'RISING' })], [line({ balanceQty: 1 })]).offerNow.length, 0)
   assert.equal(run([stock({ std: 'NON-RISING' })], [line({ balanceQty: 1 })]).offerNow.length, 1)
+})
+
+test('free rising stock goes to a short non-rising line as a conversion, after non-rising stock', () => {
+  const r = run([stock({ std: 'RISING', erpCode: 'FGD060002' })], [line({ balanceQty: 2 })])
+  assert.equal(r.offerNow.length, 1)
+  assert.equal(r.offerNow[0].basis, 'Assemble')
+  assert.ok(r.offerNow[0].flags.includes('convert rising to non-rising'))
+  assert.deepEqual(r.offerNow[0].convertFrom?.map((x) => x.erpCode), ['FGD060002'])
+  const both = run([stock({ std: 'NON-RISING', availableQty: 5 }), stock({ std: 'RISING', erpCode: 'FGD060002', id: 'r2' })], [line({ balanceQty: 2 })])
+  assert.equal(both.offerNow[0].convertFrom, undefined)
 })
 
 test('PN-25 stock serves a PN-16 line only up to DN80, and PN-16 stock goes first', () => {
