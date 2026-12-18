@@ -35,9 +35,13 @@ test('the mail names the items left out, escaped', () => {
   assert.match(buildDocketEmailHtml({ ...base, leftOut: ['DPCV <300>'] }), /following item will be sent separately: DPCV &lt;300&gt;\./)
   assert.doesNotMatch(buildDocketEmailHtml(base), /sent separately/)
 })
-test('a docket from before the switch goes only complete', () => {
+test('a pending docket goes with its costed items; the rest are named as following', () => {
   const late = at('2026-12-20T05:00:00Z'), items = [item('a'), item('b', { cost: null, quotedRate: null })]
-  assert.equal(planAutoQuote({ createdAt: created, holds: [], items, pending: true }, late).action, 'WAIT')
+  const p = planAutoQuote({ createdAt: created, holds: [], items, pending: true }, late)
+  assert.equal(p.action, 'SEND')
+  assert.deepEqual(p.leftOut, ['b'])
+  assert.equal(planAutoQuote({ createdAt: created, holds: [], items: [item('b', { cost: null, quotedRate: null })], pending: true }, late).action, 'HOLD')
+  assert.equal(planAutoQuote({ createdAt: created, holds: [], items: [item('a', { warnings: ['no item image'] })], pending: true }, late).action, 'SEND')
   assert.equal(planAutoQuote({ createdAt: created, holds: [], items: [item('a')], pending: true }, late).action, 'SEND')
 })
 test('a mail that says not to quote is seen; ordinary enquiry words are not', () => {

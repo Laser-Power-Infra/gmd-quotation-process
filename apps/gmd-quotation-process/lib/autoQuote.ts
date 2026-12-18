@@ -39,7 +39,8 @@ export function planAutoQuote(d: AutoDocket, now: Date): AutoPlan {
   const reasons = [...d.holds];
   if (items.length < d.items.length) reasons.push(`quantity blank: ${d.items.filter((i) => !(i.quantity > 0)).map((i) => i.name).join(", ")}`);
   for (const i of costed) {
-    const why = [...i.blockers, ...i.warnings];
+    // A missing photo never stops an offer (Puja, 18 Dec 2026: offers are not to be held).
+    const why = [...i.blockers, ...i.warnings].filter((w) => w !== "no item image");
     if (!(i.quotedRate! > 0)) why.push("no quoted rate");
     if (i.validation === "No") why.push("Validation set to No");
     if (why.length) reasons.push(`${i.name}: ${why.join("; ")}`);
@@ -47,7 +48,8 @@ export function planAutoQuote(d: AutoDocket, now: Date): AutoPlan {
   if (reasons.length) return plan("HOLD", reasons);
   if (items.length === 0) return plan("HOLD", ["no items"]);
 
-  if (d.pending && leftOut.length) return plan("WAIT", [`cost awaited: ${leftOut.join(", ")}`]);
+  // Pending dockets are already late: send the costed items now, the rest follow in a revised offer.
+  if (d.pending) return costed.length ? plan("SEND", []) : plan("HOLD", ["no item has a cost"]);
 
   // The last run that is still inside the 24 hours sends what is ready.
   const lastChance = nextRun(now).getTime() > d.createdAt.getTime() + LIMIT_HOURS * HOUR;
