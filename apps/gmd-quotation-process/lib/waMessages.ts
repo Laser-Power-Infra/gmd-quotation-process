@@ -16,6 +16,8 @@ export const WA_DEFAULTS = {
   /** Alert to Puja when a purchase order is above the Raw Material cost. `poSince` = when it was switched on. */
   "wa:poLive": "false",
   "wa:poSince": "",
+  /** Order addition to Tina (the "Tina" line of rfqTo): live orders short of stock, for items we already buy from her. */
+  "wa:topupLive": "false",
   "wa:bomPhone": "",
   "wa:bomName": "Dishina",
 } as const;
@@ -129,4 +131,18 @@ export function poAlertMessage(lines: (PoLine & { unit: number })[], link: strin
   if (lines.length > MAX_LISTED) out.push(`... aur ${lines.length - MAX_LISTED} line app mein hain.`, "");
   out.push(link);
   return out.join("\n");
+}
+
+export interface TopupItem { code: string; name: string; qty: number }
+/** A top-up line: what to add, how many. `asked` = qty already asked for this item in the last 30 days. */
+export const topupQty = (need: number, asked: number) => Math.max(0, Math.ceil(need) - Math.ceil(asked));
+
+/** Order addition to the supplier, from Puja's number. Only our item wording and qty: never a client, a project or a price. */
+export function topupMessage(supplier: string, items: TopupItem[]): string {
+  return [
+    `Dear ${supplier},`, "", "Greetings from GMD (G.M. Dalui & Sons), India.",
+    "Please add the following to our open order, same specification as our earlier orders:", "",
+    items.map((i, n) => `(${n + 1}) ${i.name}\nQty: ${i.qty} nos`).join("\n\n"), "",
+    "Please confirm the quantity, price and dispatch date.", "", "Thank you.", "Puja",
+  ].join("\n");
 }

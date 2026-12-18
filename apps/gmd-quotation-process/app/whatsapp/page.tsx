@@ -41,7 +41,7 @@ export default function Page() {
     setBusy(true);
     const r = await sendWaTestAction();
     setBusy(false);
-    if (r.success) toast.success("Four test messages queued"); else toast.error(r.error);
+    if (r.success) toast.success("Five test messages queued"); else toast.error(r.error);
   };
 
   if (error) return <main className="p-6 text-sm text-destructive">{error}</main>;
@@ -92,6 +92,7 @@ export default function Page() {
         {toggle("wa:bomLive", "BOM creation request", "Once a day, one list of every item waiting for a BOM.")}
         {toggle("wa:poLive", "Purchase order above Raw Material cost", `Alert to ${view.testTo} when a new PO line is dearer than the item's Raw Material cost.`)}
         {toggle("wa:rfqLive", "Price enquiry to China suppliers", "Once a day, items on pending dockets that have no cost: specification, quantity and a reference photo. No client name and no price of ours.")}
+        {toggle("wa:topupLive", "Order addition to Tina", "Once a day, from this number to the Tina number below: items of live orders (clearance and MC received) that are short after stock, assembly and allocated shipments, and that we have bought from Tianjin before. Her open PO lines with free qty are taken off first. An item is asked again only when the gap grows. No client name and no price of ours.")}
         <section className="rounded-md border p-4">
           <Label htmlFor="wa-rfq">Suppliers, one per line as Name: number with country code</Label>
           <textarea id="wa-rfq" rows={3} value={rfqTo} onChange={(e) => setRfqTo(e.target.value)} placeholder="Tina: 86..." className="mt-1 w-full rounded-md border bg-background p-2 text-sm" />

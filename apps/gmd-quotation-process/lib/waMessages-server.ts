@@ -10,7 +10,9 @@ import { NOT_SENT_CLOSURE_STATUS, SENT_CLOSURE_STATUS } from "@/lib/closureStatu
 import { usdMarkup } from "@/lib/productCost/markup";
 import { supplierPhoto } from "@/lib/supplierPhoto";
 import { sendWhatsAppImage, whatsAppImageReady } from "@/lib/whatsappImage";
-import { bomRequestMessage, indianMobile, inOfficeHours, istDayOf, offerMessage, parseSuppliers, poAboveCost, poAlertMessage, poUnitCost, rfqItemText, rfqKey, rfqMessage, WA_DEFAULTS, type PoLine, type RfqItem, type WaKey } from "@/lib/waMessages";
+import { bomRequestMessage, indianMobile, inOfficeHours, istDayOf, offerMessage, parseSuppliers, poAboveCost, poAlertMessage, poUnitCost, rfqItemText, rfqKey, rfqMessage, topupMessage, topupQty, WA_DEFAULTS, type PoLine, type RfqItem, type TopupItem, type WaKey } from "@/lib/waMessages";
+import { computeStockAllocation } from "@gmd/stock-allocation/server";
+import { stockAllocationInputs } from "@/lib/stockAllocationInputs";
 
 // Settings and log share the Utility Approvals tables (UtilitySetting, UtilityMessageLog): migrations do not run on
 // deploy, and these are the same sender number and the same queue. Keys start with "wa:", channels are the two below.
@@ -18,6 +20,7 @@ export const WA_OFFER = "WHATSAPP_OFFER";
 export const WA_BOM = "WHATSAPP_BOM";
 export const WA_RFQ = "WHATSAPP_RFQ";
 export const WA_PO = "WHATSAPP_PO";
+export const WA_TOPUP = "WHATSAPP_TOPUP";
 const DAY_MS = 86_400_000;
 
 export async function loadWaSettings() {
@@ -217,10 +220,68 @@ export async function sendPoAlerts(now = new Date()): Promise<string> {
   return error ? "FAILED" : `SENT ${lines.length}`;
 }
 
+const TINA_SUPPLIER = /tianjin|tangfa/i;
+const TOPUP_REPEAT_DAYS = 30;
+
+/**
+ * What to add to Tina's order: per item code, the shortfall of live order lines (clearance approved, MC received; Blue
+ * Star left out, as in Stock Allocation) after stock, assembly and allocated shipments, less what her open PO lines
+ * still have free. Only items we have bought from her before. `need` is the whole gap today.
+ */
+async function topupNeeds(): Promise<(TopupItem & { need: number })[]> {
+  const alloc = await computeStockAllocation(stockAllocationInputs);
+  const shortIds = alloc.lines.filter((l) => l.shortfall > 0 && l.status !== "Blue Star - left out for now");
+  if (!shortIds.length) return [];
+  const rows = await tenderPrisma.contractReview.findMany({ where: { id: { in: shortIds.map((l) => l.id) } }, select: { id: true, itemCode: true, mcReceivedPending: true } });
+  const live = new Map(rows.filter((r) => r.mcReceivedPending?.trim().toUpperCase() === "RECEIVED").map((r) => [r.id, r.itemCode.trim()]));
+  const short = new Map<string, number>();
+  for (const l of shortIds) { const code = live.get(l.id); if (code) short.set(code, (short.get(code) ?? 0) + l.shortfall); }
+  if (!short.size) return [];
+  const po = await stockPrisma.purchaseOrderLine.findMany({
+    where: { itemCode: { in: [...short.keys()] }, supplierName: { not: null } },
+    select: { poNo: true, poLineNo: true, itemCode: true, itemName: true, supplierName: true, poDate: true },
+    orderBy: { created_at: "desc" },
+  });
+  const tina = po.filter((p) => TINA_SUPPLIER.test(p.supplierName ?? ""));
+  const free = new Map((alloc.purchaseLines ?? []).map((v) => [`${v.poNo}|${v.poLineNo}`, Math.max(0, Math.min(v.freeBalance, v.pending))]));
+  const out: (TopupItem & { need: number })[] = [];
+  for (const [code, gap] of short) {
+    const mine = tina.filter((p) => p.itemCode?.trim() === code);
+    if (!mine.length) continue;
+    const openFree = mine.reduce((n, p) => n + (free.get(`${p.poNo}|${p.poLineNo}`) ?? 0), 0);
+    const need = Math.ceil(gap - openFree);
+    if (need > 0) out.push({ code, name: (mine.find((p) => p.itemName?.trim())?.itemName ?? code).trim(), qty: need, need });
+  }
+  return out.sort((a, b) => b.need - a.need);
+}
+
+/** Once a day to Tina, from the app's sender number: items whose gap grew past what was asked in the last 30 days. */
+export async function sendTinaTopups(now = new Date()): Promise<string> {
+  const cfg = await loadWaSettings();
+  if (cfg["wa:topupLive"] !== "true") return "OFF";
+  const tina = parseSuppliers(cfg["wa:rfqTo"]).list.find((s) => /tina/i.test(s.name));
+  if (!tina) return "NO_NUMBER";
+  if (!inOfficeHours(now)) return "OFF_HOURS";
+  if (!waQueueReady()) return "NO_QUEUE";
+  const day = istDayOf(now);
+  const log = await tenderPrisma.utilityMessageLog.findMany({ where: { channel: WA_TOPUP, at: { gte: new Date(now.getTime() - TOPUP_REPEAT_DAYS * DAY_MS) }, status: { in: ["SENDING", "SENT"] } }, select: { day: true, error: true } });
+  if (log.some((m) => m.day === day)) return "DONE";
+  // `error` holds "code|need" per item of a message that went out
+  const asked = new Map<string, number>();
+  for (const m of log) for (const l of (m.error ?? "").split("\n")) { const [c, q] = l.split("|"); if (c) asked.set(c, Math.max(asked.get(c) ?? 0, Number(q) || 0)); }
+  const items = (await topupNeeds()).map((i) => ({ ...i, qty: topupQty(i.need, asked.get(i.code) ?? 0) })).filter((i) => i.qty > 0);
+  if (!items.length) return "NOTHING_NEW";
+  const body = topupMessage(tina.name, items);
+  const row = await tenderPrisma.utilityMessageLog.create({ data: { day, person: tina.name, channel: WA_TOPUP, to: tina.phone, status: "SENDING", error: items.map((i) => `${i.code}|${i.need}`).join("\n"), body } });
+  const error = await postWhatsApp(tina.phone, body);
+  await tenderPrisma.utilityMessageLog.update({ where: { id: row.id }, data: error ? { status: "FAILED", error } : { status: "SENT" } });
+  return error ? "FAILED" : `SENT ${items.length}`;
+}
+
 /** All of them, for the hourly docket-creation job. Never throws. */
-export async function runWaMessages(): Promise<{ bom: string; offers: { sent: number; failed: number }; rfq: string; po: string } | { error: string }> {
+export async function runWaMessages(): Promise<{ bom: string; offers: { sent: number; failed: number }; rfq: string; po: string; topup: string } | { error: string }> {
   try {
-    return { bom: (await sendBomRequests()).status, offers: await flushOfferMessages(), rfq: await sendRfqs(), po: await sendPoAlerts() };
+    return { bom: (await sendBomRequests()).status, offers: await flushOfferMessages(), rfq: await sendRfqs(), po: await sendPoAlerts(), topup: await sendTinaTopups() };
   } catch (err) {
     console.error("[wa] run failed:", err);
     return { error: err instanceof Error ? err.message : String(err) };
@@ -237,6 +298,7 @@ export async function sendWaTest(): Promise<void> {
     (await bomText(cfg["wa:bomName"])) ?? "Abhi kisi item ka BOM pending nahi hai.",
     rfqMessage("Supplier", (await rfqItems()).slice(0, RFQ_MAX)),
     poAlertMessage(await poLinesAbove(new Date(Date.now() - 30 * DAY_MS)), appLink("/v2/purchase")),
+    topupMessage("Tina", (await topupNeeds()).slice(0, RFQ_MAX)),
   ];
   for (const t of texts) {
     const error = await postWhatsApp(to, `TEST\n\n${t}`);
@@ -247,7 +309,7 @@ export async function sendWaTest(): Promise<void> {
 export async function loadWaPage() {
   const [cfg, log] = await Promise.all([
     loadWaSettings(),
-    tenderPrisma.utilityMessageLog.findMany({ where: { channel: { in: [WA_OFFER, WA_BOM, WA_RFQ, WA_PO] } }, orderBy: { at: "desc" }, take: 50 }),
+    tenderPrisma.utilityMessageLog.findMany({ where: { channel: { in: [WA_OFFER, WA_BOM, WA_RFQ, WA_PO, WA_TOPUP] } }, orderBy: { at: "desc" }, take: 50 }),
   ]);
   return {
     settings: Object.fromEntries((Object.keys(WA_DEFAULTS) as WaKey[]).map((k) => [k, cfg[k]])) as Record<WaKey, string>,
